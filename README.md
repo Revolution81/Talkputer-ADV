@@ -62,7 +62,8 @@ Every key shows a speech bubble saying what it just did, like "RECORDING", "4 - 
 ### Option A: M5Launcher (from the SD card)
 1. **Get the firmware file** `Talkputer-Cardputer-ADV.bin`, either way:
    - **Build it yourself:** install PlatformIO (the VS Code extension is easiest), open this folder and run `pio run`. The file appears in `dist/`.
-   - **Let GitHub build it:** put this folder in a GitHub repository. The included workflow (`.github/workflows/build.yml`) builds it automatically on every push. Download it from the run's **Artifacts** on the repository's Actions tab.
+   - **Download it:** every push to `main` builds the firmware automatically and publishes it on this repository's **Releases** page, under **Talkputer firmware (latest build)**.
+   - **Build it yourself:** see above.
 2. **Copy it to the SD card.** Use a FAT32-formatted SDHC card, 32 GB or smaller.
 3. **Install it.** Put the card in the Cardputer and start M5Launcher. Choose **SD**, pick `Talkputer-Cardputer-ADV.bin` and choose **Install**.
 4. **Next time:** after installing, Talkputer starts whenever you turn the Cardputer on, unless you press a key to stay in Launcher.

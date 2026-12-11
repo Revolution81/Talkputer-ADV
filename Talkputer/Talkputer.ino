@@ -245,7 +245,7 @@ static void bubble(const char* title, const char* sub = "", uint16_t color = C_B
 
 // "3 - SLOW-MO" style title for an effect
 static void fxBubble(int fx, const char* sub) {
-  char t[28], lab[6];
+  char t[28], lab[12];
   fxLabel(fx, lab);
   snprintf(t, sizeof(t), "%s - %s", lab, fxName(fx));
   bubble(t, sub);
@@ -686,7 +686,7 @@ static void drawUI() {
   // effect stripe with the effect's name in a little pill
   canvas.fillRect(ox + 20, oy + 29, 198, 8, fxColor(fx));
   canvas.drawFastHLine(ox + 20, oy + 38, 198, fxColor(fx));
-  { char lab[6]; fxLabel(fx, lab); snprintf(line, sizeof(line), "%s %s", lab, fxName(fx)); }
+  { char lab[12]; fxLabel(fx, lab); snprintf(line, sizeof(line), "%s %s", lab, fxName(fx)); }
   if (mode == MODE_REC) strcpy(line, "REC");
   int tw = canvas.textWidth(line);
   canvas.fillRoundRect(ox + 119 - tw / 2 - 5, oy + 28, tw + 10, 10, 4, C_LABEL);
@@ -991,8 +991,6 @@ static char     tapeNames[MAX_TAPES][32];
 static float    tapeSecs[MAX_TAPES];
 static int      nTapes = 0, tapeSel = 0;
 static uint32_t delArmedAt = 0;
-
-static int cmpNames(const void* a, const void* b) { return strcasecmp((const char*)a, (const char*)b); }
 
 static void scanTapes() {
   nTapes = 0;
@@ -1355,7 +1353,7 @@ static void editorInput(const Keys& k) {
     else startPlayback(FX_PREVIEW);                   // plays with the live settings
   }
   if (k.enter) {
-    if (!edName[0]) snprintf(edName, sizeof(edName), "VOICE%d", nCustom + 1);
+    if (!edName[0]) snprintf(edName, sizeof(edName), "VOICE%u", (unsigned)(nCustom + 1) % 100u);
     screen = SCR_NAME;
   }
   if (k.del && edSlot >= 0) {

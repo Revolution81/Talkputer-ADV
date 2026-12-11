@@ -258,7 +258,11 @@ static void recLed(bool on) {
   static int8_t state = -1;
   if (state == (int8_t)on) return;
   state = on;
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  rgbLedWrite(LED_PIN, on ? 90 : 0, 0, 0);
+#else
   neopixelWrite(LED_PIN, on ? 90 : 0, 0, 0);
+#endif
 }
 
 static void audioToMic() {

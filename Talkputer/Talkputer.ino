@@ -24,6 +24,22 @@
 #include <SPI.h>
 #include <SD.h>
 #include "talkputer_types.h"
+#include <esp_attr.h>
+#include <esp_system.h>
+
+// ----------------------------------------------------------------------------
+// Boot diagnostics: remember how far startup got, so if the Cardputer crashes
+// and reboots, the next start can say where it stopped and skip that step.
+// RTC_NOINIT memory survives a crash/reset (not a power-off).
+// ----------------------------------------------------------------------------
+enum BootStage : uint32_t { ST_NONE = 0, ST_BEGIN, ST_SD, ST_EFFECTS, ST_SPEAKER, ST_LED, ST_TAPE, ST_ANIM, ST_RUN };
+static const char* STAGE_NAME[] = {"", "startup", "SD card", "loading effects", "speaker",
+                                   "LED", "tape memory", "boot animation", "running"};
+RTC_NOINIT_ATTR static uint32_t rtcMagic;
+RTC_NOINIT_ATTR static uint32_t rtcStage;
+static constexpr uint32_t RTC_MAGIC = 0x7A1C0DE5;
+static uint32_t crashedAt = ST_NONE;     // stage the previous boot died in (0 = it didn't)
+static void bootStage(uint32_t st) { rtcStage = st; rtcMagic = RTC_MAGIC; }
 #include <math.h>
 #include <algorithm>
 
@@ -254,7 +270,9 @@ static void fxBubble(int fx, const char* sub) {
 // Stamp-S3A RGB LED (WS2812 on G21). Its power is shared with the display
 // backlight, so it works whenever the screen is on. Red = recording.
 static constexpr int LED_PIN = 21;
+static bool ledEnabled = true;
 static void recLed(bool on) {
+  if (!ledEnabled) return;
   static int8_t state = -1;
   if (state == (int8_t)on) return;
   state = on;
@@ -1442,6 +1460,15 @@ static void doRecord() {
 // Setup / loop
 // ----------------------------------------------------------------------------
 void setup() {
+  // Did the last start crash part-way? (RTC memory is garbage after a power-off,
+  // so only trust it when the magic number matches and the reset wasn't power-on.)
+  esp_reset_reason_t why = esp_reset_reason();
+  if (rtcMagic == RTC_MAGIC && rtcStage != ST_NONE && why != ESP_RST_POWERON &&
+      (rtcStage < ST_RUN || why == ESP_RST_PANIC || why == ESP_RST_INT_WDT ||
+       why == ESP_RST_TASK_WDT || why == ESP_RST_WDT || why == ESP_RST_BROWNOUT))
+    crashedAt = rtcStage;
+  bootStage(ST_BEGIN);
+
   auto cfg = M5.config();
   M5Cardputer.begin(cfg, true);
   M5Cardputer.Display.setRotation(1);
@@ -1451,32 +1478,49 @@ void setup() {
   canvas.setColorDepth(8);
   canvas.createSprite(240, 135);
 
-  recLed(false);                    // make sure the LED starts off
+  // If the last start crashed at a step, skip that step this time
+  bool skipSD  = (crashedAt == ST_SD || crashedAt == ST_EFFECTS);
+  bool skipLED = (crashedAt == ST_LED);
+  bool smallTape = (crashedAt == ST_TAPE || crashedAt == ST_ANIM || crashedAt == ST_SPEAKER);
 
-  // SD card first, so its buffers are in place before the tape grabs RAM
-  sdInit();
-  loadCustomEffects();
+  bootStage(ST_SD);
+  if (!skipSD) sdInit();
+  bootStage(ST_EFFECTS);
+  if (!skipSD) loadCustomEffects();
 
-  // Grab the biggest RAM block we can for the tape (leave headroom)
-  size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
-  size_t want = largest > 48 * 1024 ? largest - 48 * 1024 : largest / 2;
-  size_t maxBytes = (size_t)(MAX_SECONDS * SR) * sizeof(int16_t);
-  if (want > maxBytes) want = maxBytes;
-  recCap = (want / sizeof(int16_t)) / REC_CHUNK * REC_CHUNK;
-  recBuf = (int16_t*)heap_caps_malloc(recCap * sizeof(int16_t), MALLOC_CAP_8BIT);
-  if (!recBuf) { recCap = 0; }
-
+  // Audio and LED drivers allocate their DMA buffers now, BEFORE the tape takes RAM
+  bootStage(ST_SPEAKER);
   M5Cardputer.Speaker.begin();
   M5Cardputer.Speaker.setVolume(volume);
   micOn = false;
+  bootStage(ST_LED);
+  ledEnabled = !skipLED;
+  recLed(false);                    // make sure the LED starts off
+
+  // Grab a big RAM block for the tape, leaving headroom for the mic, SD and screen
+  bootStage(ST_TAPE);
+  size_t headroom = (smallTape ? 120 : 72) * 1024;
+  size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
+  size_t want = largest > headroom ? largest - headroom : largest / 3;
+  if (smallTape) want /= 2;
+  size_t maxBytes = (size_t)(MAX_SECONDS * SR) * sizeof(int16_t);
+  if (want > maxBytes) want = maxBytes;
+  recCap = (want / sizeof(int16_t)) / REC_CHUNK * REC_CHUNK;
+  recBuf = recCap ? (int16_t*)heap_caps_malloc(recCap * sizeof(int16_t), MALLOC_CAP_8BIT) : nullptr;
+  if (!recBuf) { recCap = 0; }
 
   char msg[40];
   snprintf(msg, sizeof(msg), "%.1f sec tape - hold ENTER", (float)recCap / SR);
   if (!sdOK) strlcat(msg, " (no SD)", sizeof(msg));
-  if (recCap) bubble("READY!", msg, C_BLACK, 2500);
-  else        bubble("NO MEMORY :(", "can't make a tape", C_RED, 5000);
+  if (crashedAt != ST_NONE) {
+    char sub[40];
+    snprintf(sub, sizeof(sub), "last start stopped at: %s", STAGE_NAME[crashedAt < 9 ? crashedAt : 0]);
+    bubble("RECOVERED", sub, C_RED, 6000);
+  } else if (recCap) bubble("READY!", msg, C_BLACK, 2500);
+  else               bubble("NO MEMORY :(", "can't make a tape", C_RED, 5000);
 
   // cassette drops into the deck, then a "clunk" and a chirp
+  bootStage(ST_ANIM);
   bootAnimation();
   M5Cardputer.Speaker.tone(180, 40);
   delay(60);
@@ -1485,6 +1529,8 @@ void setup() {
 
 void loop() {
   M5Cardputer.update();
+  static bool runMarked = false;
+  if (!runMarked && millis() > 4000) { bootStage(ST_RUN); runMarked = true; }
 
   // Record while held (main screen only)
   if (recordHeld() && recBuf) {

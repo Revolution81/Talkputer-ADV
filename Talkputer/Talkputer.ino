@@ -181,6 +181,7 @@ static constexpr int FX_PREVIEW = 99;            // the Effect Maker's live prev
 static CustomFx customs[MAX_CUSTOM];
 static int      nCustom = 0;
 static CustomFx editFx = {"", 1.0f, 0, 0, 0, 0, 0, false};
+static CustomFx defaultFx() { CustomFx c = {"", 1.0f, 0, 0, 0, 0, 0, false}; return c; }
 
 static const CustomFx* customOf(int fx) {
   if (fx == FX_PREVIEW) return &editFx;
@@ -1245,7 +1246,7 @@ static void openEditor() {
     strlcpy(edName, editFx.name, sizeof(edName));
   } else {
     edSlot = -1;
-    editFx = {"", 1.0f, 0, 0, 0, 0, 0, false};
+    editFx = defaultFx();
     edName[0] = 0;
   }
   edRow = 0;

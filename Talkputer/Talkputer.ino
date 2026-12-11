@@ -157,8 +157,6 @@ static void bubble(const char* title, const char* sub = "", uint16_t color = C_B
   bubbleUntil   = (ms == 0xFFFFFFFF) ? ms : millis() + ms;
 }
 
-static void hideBubble() { bubbleUntil = 0; }
-
 // "3 - SLOW-MO" style title for an effect
 static void fxBubble(int fx, const char* sub) {
   char t[28];

@@ -1,5 +1,7 @@
 # TALKPUTER for Cardputer ADV
 
+Created by [Revolution81](https://github.com/Revolution81), built with Claude.
+
 ![Recording screen](docs/screen_recording.png)
 
 Hold a key, say something, play it back slowed down, sped up, robotic, backwards and more.

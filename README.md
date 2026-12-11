@@ -53,7 +53,7 @@ Press **E** to mix your own voice from these settings:
 ## The screen
 
 The whole screen is an animated cassette tape:
-- **Recording:** the reels spin, tape winds from the left reel to the right, the REC light blinks and a VU meter bounces with your voice.
+- **Recording:** the reels spin, tape winds from the left reel to the right, the REC light blinks and a VU meter bounces with your voice. The Cardputer's own RGB LED also glows red while you record.
 - **Playback:** the label stripe changes colour for each effect and the reels run at the effect's speed. The tape counter shows where you are in the clip.
 - **After a take:** the tape rewinds itself.
 - **Effect animations:** each effect has its own:

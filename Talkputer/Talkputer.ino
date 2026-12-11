@@ -251,6 +251,16 @@ static void fxBubble(int fx, const char* sub) {
   bubble(t, sub);
 }
 
+// Stamp-S3A RGB LED (WS2812 on G21). Its power is shared with the display
+// backlight, so it works whenever the screen is on. Red = recording.
+static constexpr int LED_PIN = 21;
+static void recLed(bool on) {
+  static int8_t state = -1;
+  if (state == (int8_t)on) return;
+  state = on;
+  neopixelWrite(LED_PIN, on ? 90 : 0, 0, 0);
+}
+
 static void audioToMic() {
   if (micOn) return;
   M5Cardputer.Speaker.stop();
@@ -1380,6 +1390,7 @@ static void doRecord() {
   stopPlayback();
   audioToMic();
   mode = MODE_REC;
+  recLed(true);
   recLen = 0;
   bubble("RECORDING", M5Cardputer.BtnA.isPressed() ? "let go of the button to stop"
                                                     : "let go of ENTER to stop",
@@ -1408,6 +1419,7 @@ static void doRecord() {
   }
 
   while (M5Cardputer.Mic.isRecording()) delay(1);
+  recLed(false);
   audioToSpeaker();
   processRecording();
   mode = MODE_IDLE;
@@ -1434,6 +1446,8 @@ void setup() {
   // 8-bit canvas keeps more RAM free for audio
   canvas.setColorDepth(8);
   canvas.createSprite(240, 135);
+
+  recLed(false);                    // make sure the LED starts off
 
   // SD card first, so its buffers are in place before the tape grabs RAM
   sdInit();

@@ -15,6 +15,40 @@ Hold a key, say something, play it back slowed down, sped up, robotic, backwards
 | **-** and **=** | Speed slider, 0.5x to 2.0x, stacks with any effect |
 | **;** and **.** (up / down arrows) | Volume |
 | **L** | Loop on / off |
+| **S** | Save the take to the SD card |
+| **O** | Open a saved tape |
+| **E** | Effect Maker: mix your own voice |
+
+## Saving and loading tapes
+
+- **Save:** press **S**. The take is saved to the SD card as `Talkputer/TAKE_001.wav`, `TAKE_002.wav` and so on. These are normal .wav files you can play on a computer.
+- **Open:** press **O** for the tape list.
+  - Move up and down with **;** and **.**, and press **Enter** to load a tape.
+  - Press **DEL** twice to delete one, and **esc** (the ` key) to go back.
+- **Your own sounds:** copy any .wav file into the `Talkputer` folder to play it through the effects. Mono or stereo, 8 or 16-bit, any rate from 4 to 48 kHz all work. Anything longer than the tape is cut at the end.
+
+## Effect Maker
+
+Press **E** to mix your own voice from these settings:
+
+| Setting | What it does |
+|---|---|
+| Pitch | Higher and faster, or lower and slower (0.4x to 2x) |
+| Echo | Repeats that fade out |
+| Robot | A metallic, buzzy voice |
+| Wobble | A warbling pitch |
+| Radio | Walkie-talkie crunch and hiss |
+| Grit | Growly distortion |
+| Reverse | Plays the clip backwards |
+
+1. Pick a setting with **;** and **.**, and change it with **,** and **/**.
+2. Press **Space** to hear your current take with the settings. They change live while it plays.
+3. Press **Enter** to name the effect and save it.
+
+**Using your effects:**
+- Saved effects appear after the ten built-in ones, labelled **C1** to **C8**. Browse to them with **,** and **/**.
+- To change one, select it and press **E**. To delete it, press **DEL** twice in the Effect Maker.
+- Effects are saved as small text files in `Talkputer/effects/` on the SD card.
 
 ## The screen
 

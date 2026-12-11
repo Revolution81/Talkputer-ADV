@@ -12,12 +12,17 @@
  *   -  =  ................................... speed slider (Talkputer style!)
  *   ;  .  (up / down arrows) ................ volume
  *   L ....................................... loop on / off
+ *   S ....................................... save the take to the SD card
+ *   O ....................................... open a saved tape (.wav)
+ *   E ....................................... Effect Maker: mix your own voice
  *
  * Libraries: M5Cardputer >= 1.1.0, M5Unified >= 0.2.8, M5GFX >= 0.2.10
  * Board (Arduino IDE): M5Stack > M5Cardputer
  */
 
 #include <M5Cardputer.h>
+#include <SPI.h>
+#include <SD.h>
 #include <math.h>
 #include <algorithm>
 
@@ -127,6 +132,8 @@ struct Player {
   float    segStart, segPos;
   int      reps, repTarget;
   uint32_t rng;
+  float    cb[256];    // custom robot comb
+  uint32_t ci;
 } P;
 
 // ----------------------------------------------------------------------------
@@ -148,6 +155,95 @@ static inline float noise() {  // xorshift32 -> [-1, 1]
 static inline float dlRead(uint32_t d) { return P.dl[(P.di - d) & (DL_LEN - 1)]; }
 static inline void  dlWrite(float v)  { P.dl[P.di & (DL_LEN - 1)] = v; P.di++; }
 
+
+// ----------------------------------------------------------------------------
+// Custom effects (made in the Effect Maker, saved on the SD card)
+// ----------------------------------------------------------------------------
+struct CustomFx {
+  char  name[12];
+  float rate;     // pitch + speed, 0.40 .. 2.00
+  float echo;     // 0..1
+  float robot;    // 0..1
+  float wobble;   // 0..1
+  float radio;    // 0..1
+  float grit;     // 0..1
+  bool  reverse;
+};
+static constexpr int MAX_CUSTOM = 8;
+static constexpr int FX_PREVIEW = 99;            // the Effect Maker's live preview
+static CustomFx customs[MAX_CUSTOM];
+static int      nCustom = 0;
+static CustomFx editFx = {"", 1.0f, 0, 0, 0, 0, 0, false};
+
+static const CustomFx* customOf(int fx) {
+  if (fx == FX_PREVIEW) return &editFx;
+  if (fx >= FX_COUNT && fx < FX_COUNT + nCustom) return &customs[fx - FX_COUNT];
+  return nullptr;
+}
+static int fxTotal() { return FX_COUNT + nCustom; }
+static const char* fxName(int fx) { const CustomFx* c = customOf(fx); return c ? c->name : FX[fx].name; }
+static const char* fxBlurb(int fx) { return customOf(fx) ? "your own effect" : FX[fx].blurb; }
+static float fxRate(int fx) { const CustomFx* c = customOf(fx); return c ? c->rate : FX[fx].rate; }
+static bool  fxReverse(int fx) { const CustomFx* c = customOf(fx); return c ? c->reverse : fx == FX_REVERSE; }
+static float fxTail(int fx) {
+  const CustomFx* c = customOf(fx);
+  if (!c) return FX[fx].tailSec;
+  if (c->echo > 0.05f) return 1.6f;
+  return (c->robot > 0.05f || c->radio > 0.05f) ? 0.15f : 0.0f;
+}
+static void fxLabel(int fx, char* out) {
+  if (fx == FX_PREVIEW) strcpy(out, "*");
+  else if (fx >= FX_COUNT) sprintf(out, "C%d", fx - FX_COUNT + 1);
+  else sprintf(out, "%d", (fx + 1) % 10);
+}
+
+// Which tape animations an effect gets
+struct FxLook { bool gear, rings, wobble, fizz, shake, zip, stutter; };
+static FxLook fxLook(int fx) {
+  FxLook L = {};
+  const CustomFx* c = customOf(fx);
+  if (c) {
+    L.gear = c->robot > 0.3f;  L.rings = c->echo > 0.3f;  L.wobble = c->wobble > 0.15f;
+    L.fizz = c->radio > 0.35f; L.shake = c->grit > 0.6f;  L.zip = c->rate > 1.3f;
+  } else {
+    L.gear = fx == FX_ROBOT;   L.rings = fx == FX_ECHO;   L.wobble = fx == FX_ALIEN;
+    L.fizz = fx == FX_WALKIE;  L.shake = fx == FX_MONSTER; L.zip = fx == FX_CHIPMUNK;
+    L.stutter = fx == FX_STUTTER;
+  }
+  return L;
+}
+
+// The custom effect chain: robot -> radio -> grit -> echo, each mixed in by its amount
+static float customChain(float x, const CustomFx& c) {
+  float y = x;
+  if (c.robot > 0.01f) {
+    P.ph += 52.0f / SR; if (P.ph >= 1.0f) P.ph -= 1.0f;
+    float ring = y * sinf(TWO_PI_F * P.ph) * 1.3f;
+    y += (ring - y) * c.robot;
+    float w = y + 0.6f * c.robot * P.cb[(P.ci - 97) & 255];   // metallic comb
+    P.cb[P.ci & 255] = w; P.ci++;
+    y = w * (1.0f - 0.25f * c.robot);
+  }
+  if (c.radio > 0.01f) {
+    float hp = 0.83f * (P.hpY + y - P.hpX);
+    P.hpX = y; P.hpY = hp;
+    P.lp1 += 0.6f * (hp - P.lp1);
+    P.lp2 += 0.6f * (P.lp1 - P.lp2);
+    float r = tanhf(P.lp2 * (3.5f / 32768.0f)) * 20000.0f + noise() * 650.0f;
+    y += (r - y) * c.radio;
+  }
+  if (c.grit > 0.01f) {
+    float g = tanhf(y / 8000.0f) * 15000.0f;
+    y += (g - y) * c.grit;
+  }
+  if (c.echo > 0.01f) {
+    float w = y + 0.6f * c.echo * dlRead(3500);              // ~220 ms
+    dlWrite(w);
+    y = w * (1.0f - 0.22f * c.echo);
+  }
+  return y;
+}
+
 static void bubble(const char* title, const char* sub = "", uint16_t color = C_BLACK,
                    uint32_t ms = 1400) {
   strlcpy(bubbleTitle, title, sizeof(bubbleTitle));
@@ -159,8 +255,9 @@ static void bubble(const char* title, const char* sub = "", uint16_t color = C_B
 
 // "3 - SLOW-MO" style title for an effect
 static void fxBubble(int fx, const char* sub) {
-  char t[28];
-  snprintf(t, sizeof(t), "%d - %s", (fx + 1) % 10, FX[fx].name);
+  char t[28], lab[6];
+  fxLabel(fx, lab);
+  snprintf(t, sizeof(t), "%s - %s", lab, fxName(fx));
   bubble(t, sub);
 }
 
@@ -188,9 +285,9 @@ static void resetPlayer() {
   memset(&P, 0, sizeof(P));
   P.active = true;
   P.rng = esp_random() | 1;
-  P.pos = (curFx == FX_REVERSE) ? (float)(recLen - 2) : 0.0f;
+  P.pos = fxReverse(curFx) ? (float)(recLen - 2) : 0.0f;
   P.pre = (curFx == FX_WALKIE) ? (uint32_t)(0.16f * SR) : 0;
-  P.tail = (uint32_t)(FX[curFx].tailSec * SR);
+  P.tail = (uint32_t)(fxTail(curFx) * SR);
   P.repTarget = 2;
 }
 
@@ -222,8 +319,14 @@ static bool genSample(float& out) {
 
   float x = 0.0f;
   if (!P.srcDone) {
-    float r = FX[curFx].rate * speedKnob;
-    switch (curFx) {
+    float r = fxRate(curFx) * speedKnob;
+    const CustomFx* C = customOf(curFx);
+    if (C) {
+      if (C->wobble > 0.01f) r *= 1.0f + 0.35f * C->wobble * sinf(TWO_PI_F * 5.5f * (float)P.t / SR);
+      x = sampleAt(P.pos);
+      if (C->reverse) { P.pos -= r; if (P.pos <= 0.0f) P.srcDone = true; }
+      else            { P.pos += r; if (P.pos >= recLen - 1) P.srcDone = true; }
+    } else switch (curFx) {
       case FX_ALIEN:
         r *= 1.0f + 0.33f * sinf(TWO_PI_F * 5.5f * (float)P.t / SR);
         x = sampleAt(P.pos);
@@ -270,7 +373,8 @@ static bool genSample(float& out) {
   }
 
   float y = x;
-  switch (curFx) {
+  if (const CustomFx* C = customOf(curFx)) y = customChain(x, *C);
+  else switch (curFx) {
     case FX_ROBOT: {
       // Ring modulator (classic sci-fi robot) + short metallic comb filter
       P.ph += 52.0f / SR; if (P.ph >= 1.0f) P.ph -= 1.0f;
@@ -343,7 +447,7 @@ static void pumpPlayback() {
 static float playProgress() {
   if (recLen == 0) return 0.0f;
   float p;
-  if (curFx == FX_REVERSE)      p = 1.0f - P.pos / recLen;
+  if (fxReverse(curFx))         p = 1.0f - P.pos / recLen;
   else if (curFx == FX_STUTTER) p = P.segStart / recLen;
   else                          p = P.pos / recLen;
   if (P.srcDone) p = 1.0f;
@@ -419,6 +523,14 @@ static const uint16_t FX_COL[FX_COUNT] = {
   rgb(150, 30, 40),    // MONSTER  dark red
   rgb(40, 180, 230),   // STUTTER  cyan
 };
+static const uint16_t CUSTOM_COL[8] = {
+  rgb(255, 110, 90), rgb(120, 200, 255), rgb(200, 120, 255), rgb(255, 200, 90),
+  rgb(90, 220, 170), rgb(255, 140, 200), rgb(170, 210, 80), rgb(150, 160, 255),
+};
+static uint16_t fxColor(int fx) {
+  if (fx == FX_PREVIEW) return CUSTOM_COL[0];
+  return fx >= FX_COUNT ? CUSTOM_COL[(fx - FX_COUNT) % 8] : FX_COL[fx];
+}
 
 static void fmtTime(char* out, float sec) {
   int ds = (int)(sec * 10.0f + 0.5f);
@@ -430,7 +542,7 @@ static float tapeFraction() {
   if (mode == MODE_REC) return recCap ? (float)recLen / recCap : 0.0f;
   if (mode == MODE_PLAY) {
     float p = playProgress();
-    return (curFx == FX_REVERSE) ? 1.0f - p : p;
+    return fxReverse(curFx) ? 1.0f - p : p;
   }
   return 0.0f;
 }
@@ -453,10 +565,11 @@ static void animate() {
   float v = 0.0f;                                    // tape speed, px per second
   if (mode == MODE_REC) v = 48.0f;
   else if (mode == MODE_PLAY) {
-    v = 48.0f * FX[curFx].rate * speedKnob;
-    if (curFx == FX_REVERSE) v = -v;
-    if (curFx == FX_ALIEN)   v *= 1.0f + 0.5f * sinf(now * 0.0345f);
-    if (curFx == FX_STUTTER) v = ((now / 80) % 3 == 0) ? -v * 0.8f : v * 1.3f;
+    FxLook L = fxLook(curFx);
+    v = 48.0f * fxRate(curFx) * speedKnob;
+    if (fxReverse(curFx)) v = -v;
+    if (L.wobble)  v *= 1.0f + 0.5f * sinf(now * 0.0345f);
+    if (L.stutter) v = ((now / 80) % 3 == 0) ? -v * 0.8f : v * 1.3f;
   } else if (fabsf(packL - tL) > 0.3f) {
     v = -220.0f;                                     // quick rewind after a take
   }
@@ -469,7 +582,7 @@ static void animate() {
   if (vuShown < 0) vuShown = 0;
 
   // monster shakes the whole cassette
-  if (mode == MODE_PLAY && curFx == FX_MONSTER && playLevel > 0.15f) {
+  if (mode == MODE_PLAY && fxLook(curFx).shake && playLevel > 0.15f) {
     gOX = (int)(noise() * 2.5f);
     gOY = (int)(noise() * 2.0f);
   } else if (!booting) {
@@ -503,12 +616,44 @@ static void drawHub(int cx, int cy, float ang, bool gear) {
   }
 }
 
+// Speech bubble (drawn on top of every screen)
+static void drawBubble(uint32_t now) {
+  if (bubbleUntil && (bubbleUntil == 0xFFFFFFFF || now < bubbleUntil)) {
+    const bool hasSub = bubbleSub[0] != 0;
+    const int bw = 184, bh = hasSub ? 46 : 32;
+    const int bx = (240 - bw) / 2;
+    int by = 26 + ((now - bubbleShownAt < 90) ? 4 : 0);
+    canvas.fillRoundRect(bx + 3, by + 3, bw, bh, 12, C_SHELL_LO);
+    canvas.fillTriangle(bx + 34, by + bh - 2, bx + 54, by + bh - 2, bx + 24, by + bh + 13, C_BLACK);
+    canvas.fillRoundRect(bx, by, bw, bh, 12, C_BLACK);
+    canvas.fillRoundRect(bx + 2, by + 2, bw - 4, bh - 4, 10, TFT_WHITE);
+    canvas.fillTriangle(bx + 37, by + bh - 3, bx + 51, by + bh - 3, bx + 28, by + bh + 8, TFT_WHITE);
+    canvas.setTextDatum(middle_center);
+    canvas.setFont(&fonts::FreeSansBold9pt7b);
+    canvas.setTextColor(bubbleColor);
+    int ty = by + (hasSub ? 16 : bh / 2);
+    if (mode == MODE_REC) {
+      int w = canvas.textWidth(bubbleTitle);
+      if ((now / 300) % 2) canvas.fillCircle(120 - w / 2 - 10, ty, 4, C_RED);
+    }
+    canvas.drawString(bubbleTitle, 120, ty);
+    if (hasSub) {
+      canvas.setFont(&fonts::Font0);
+      canvas.setTextColor(rgb(80, 84, 92));
+      canvas.drawString(bubbleSub, 120, by + 34);
+    }
+    canvas.setFont(&fonts::Font0);
+  }
+
+}
+
 static void drawUI() {
   animate();
   const uint32_t now = millis();
   const int ox = gOX, oy = gOY;
   const bool playing = (mode == MODE_PLAY);
   const int fx = curFx;
+  const FxLook L = fxLook(fx);
   char line[40];
 
   // ---- deck background ----
@@ -549,15 +694,15 @@ static void drawUI() {
   canvas.drawCircle(ox + 158, oy + 18, 4, C_INK);
 
   // effect stripe with the effect's name in a little pill
-  canvas.fillRect(ox + 20, oy + 29, 198, 8, FX_COL[fx]);
-  canvas.drawFastHLine(ox + 20, oy + 38, 198, FX_COL[fx]);
-  snprintf(line, sizeof(line), "%d %s", (fx + 1) % 10, FX[fx].name);
+  canvas.fillRect(ox + 20, oy + 29, 198, 8, fxColor(fx));
+  canvas.drawFastHLine(ox + 20, oy + 38, 198, fxColor(fx));
+  { char lab[6]; fxLabel(fx, lab); snprintf(line, sizeof(line), "%s %s", lab, fxName(fx)); }
   if (mode == MODE_REC) strcpy(line, "REC");
   int tw = canvas.textWidth(line);
   canvas.fillRoundRect(ox + 119 - tw / 2 - 5, oy + 28, tw + 10, 10, 4, C_LABEL);
   canvas.setTextColor(mode == MODE_REC ? C_RED : C_INK);
   canvas.drawString(line, ox + 119, oy + 33);
-  if (playing && fx == FX_REVERSE) {                                        // << arrows
+  if (playing && fxReverse(fx)) {                                        // << arrows
     for (int k = 0; k < 2; k++) {
       int ax = ox + 28 + k * 7 - (int)((now / 60) % 7);
       canvas.fillTriangle(ax, oy + 33, ax + 6, oy + 29, ax + 6, oy + 36, C_LABEL);
@@ -568,7 +713,7 @@ static void drawUI() {
   const int wx = ox + 56, wy = oy + 41, ww = 126, wh = 34;
   const int cyL = oy + 58, cxL = ox + 87, cxR = ox + 151;
   int dyL = 0, dyR = 0;
-  if (playing && fx == FX_ALIEN) {                                          // wobbly reels
+  if (playing && L.wobble) {                                          // wobbly reels
     dyL = (int)(2.5f * sinf(now * 0.012f));
     dyR = (int)(2.5f * sinf(now * 0.012f + 1.6f));
   }
@@ -576,7 +721,7 @@ static void drawUI() {
   canvas.setClipRect(wx, wy, ww, wh);
   canvas.fillRect(wx, wy, ww, wh, C_WINDOW);
   // echo: rings ripple out of the reels
-  if (playing && fx == FX_ECHO) {
+  if (playing && L.rings) {
     for (int k = 0; k < 2; k++) {
       int r = (int)packL + 3 + (int)((now / 40 + k * 9) % 18);
       canvas.drawCircle(cxL, cyL + dyL, r, C_TAPE_HI);
@@ -590,11 +735,11 @@ static void drawUI() {
   canvas.drawCircle(cxL, cyL + dyL, (int)packL - 3, C_TAPE_HI);
   canvas.drawCircle(cxR, cyL + dyR, (int)packR - 3, C_TAPE_HI);
   // hubs
-  bool gear = playing && fx == FX_ROBOT;
+  bool gear = playing && L.gear;
   drawHub(cxL, cyL + dyL, reelAngL, gear);
   drawHub(cxR, cyL + dyR, reelAngR, gear);
   // walkie-talkie static
-  if (playing && fx == FX_WALKIE) {
+  if (playing && L.fizz) {
     for (int i = 0; i < 70; i++) {
       int px = wx + (int)((noise() * 0.5f + 0.5f) * ww);
       int py = wy + (int)((noise() * 0.5f + 0.5f) * wh);
@@ -602,7 +747,7 @@ static void drawUI() {
     }
   }
   // chipmunk: speed lines zipping across the window
-  if (playing && fx == FX_CHIPMUNK) {
+  if (playing && L.zip) {
     for (int k = 0; k < 4; k++) {
       int lx = wx + ww - (int)((now / 3 + k * 37) % (ww + 30));
       canvas.drawFastHLine(lx, wy + 6 + k * 7, 14, C_REEL);
@@ -648,7 +793,7 @@ static void drawUI() {
   // ---- footer: scrolling help + volume ----
   canvas.fillRect(0, 119, 240, 16, C_BLACK);
   static const char* HELP =
-    "HOLD ENTER OR G0 TO RECORD  *  SPACE PLAYS  *  1-0 PICK A VOICE  *  , / BROWSE  *  - = SPEED  *  ; . VOLUME  *  L LOOP  *  ";
+    "HOLD ENTER OR G0 TO RECORD  *  SPACE PLAYS  *  1-0 PICK A VOICE  *  , / BROWSE  *  S SAVE  *  O OPEN  *  E EFFECT MAKER  *  - = SPEED  *  ; . VOLUME  *  L LOOP  *  ";
   canvas.setTextDatum(middle_left);
   canvas.setTextColor(C_BODY_HI);
   int hw = canvas.textWidth(HELP);
@@ -670,33 +815,7 @@ static void drawUI() {
     canvas.fillRect(214 + i * 5, 131 - h, 3, h, (volume * 5 / 256 > i) ? C_BODY_HI : C_BODY_LO);
   }
 
-  // ---- speech bubble ----
-  if (bubbleUntil && (bubbleUntil == 0xFFFFFFFF || now < bubbleUntil)) {
-    const bool hasSub = bubbleSub[0] != 0;
-    const int bw = 184, bh = hasSub ? 46 : 32;
-    const int bx = (240 - bw) / 2;
-    int by = 26 + ((now - bubbleShownAt < 90) ? 4 : 0);
-    canvas.fillRoundRect(bx + 3, by + 3, bw, bh, 12, C_SHELL_LO);
-    canvas.fillTriangle(bx + 34, by + bh - 2, bx + 54, by + bh - 2, bx + 24, by + bh + 13, C_BLACK);
-    canvas.fillRoundRect(bx, by, bw, bh, 12, C_BLACK);
-    canvas.fillRoundRect(bx + 2, by + 2, bw - 4, bh - 4, 10, TFT_WHITE);
-    canvas.fillTriangle(bx + 37, by + bh - 3, bx + 51, by + bh - 3, bx + 28, by + bh + 8, TFT_WHITE);
-    canvas.setTextDatum(middle_center);
-    canvas.setFont(&fonts::FreeSansBold9pt7b);
-    canvas.setTextColor(bubbleColor);
-    int ty = by + (hasSub ? 16 : bh / 2);
-    if (mode == MODE_REC) {
-      int w = canvas.textWidth(bubbleTitle);
-      if ((now / 300) % 2) canvas.fillCircle(120 - w / 2 - 10, ty, 4, C_RED);
-    }
-    canvas.drawString(bubbleTitle, 120, ty);
-    if (hasSub) {
-      canvas.setFont(&fonts::Font0);
-      canvas.setTextColor(rgb(80, 84, 92));
-      canvas.drawString(bubbleSub, 120, by + 34);
-    }
-    canvas.setFont(&fonts::Font0);
-  }
+  drawBubble(now);
 
   canvas.pushSprite(0, 0);
 }
@@ -714,11 +833,560 @@ static void bootAnimation() {
   gOY = 0; booting = false; drawUI();
 }
 
+
+// ----------------------------------------------------------------------------
+// Keyboard: edge-triggered key presses shared by every screen
+// ----------------------------------------------------------------------------
+struct Keys { char ch[8]; int n; bool enter, del, space, esc; };
+static Keys pollKeys() {
+  static std::vector<char> prev;
+  static bool pe = false, pd = false, ps = false;
+  auto& ks = M5Cardputer.Keyboard.keysState();
+  Keys k = {};
+  for (char c : ks.word) {
+    if (std::find(prev.begin(), prev.end(), c) != prev.end()) continue;
+    if (c == '`' || c == '~') k.esc = true;          // the esc key
+    else if (c != ' ' && k.n < 8) k.ch[k.n++] = c;
+  }
+  k.enter = ks.enter && !pe;
+  k.del   = ks.del && !pd;
+  k.space = ks.space && !ps;
+  prev = ks.word; pe = ks.enter; pd = ks.del; ps = ks.space;
+  return k;
+}
+
+// ----------------------------------------------------------------------------
+// SD card: tapes (.wav) and custom effects (.fx)
+// ----------------------------------------------------------------------------
+enum Screen { SCR_MAIN, SCR_FILES, SCR_EDIT, SCR_NAME };
+static Screen screen = SCR_MAIN;
+static bool   sdOK = false;
+static bool   enterLock = false;                    // ignore a held Enter after leaving a screen
+static const char* TAPE_DIR = "/Talkputer";
+static const char* FX_DIR   = "/Talkputer/effects";
+
+static void put16(uint8_t* p, uint16_t v) { p[0] = v; p[1] = v >> 8; }
+static void put32(uint8_t* p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
+static uint32_t get32(const uint8_t* p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+static uint16_t get16(const uint8_t* p) { return p[0] | p[1] << 8; }
+
+static bool endsWithI(const char* s, const char* ext) {
+  size_t a = strlen(s), b = strlen(ext);
+  return a >= b && strcasecmp(s + a - b, ext) == 0;
+}
+static const char* baseName(const char* p) { const char* s = strrchr(p, '/'); return s ? s + 1 : p; }
+
+static void sdInit() {
+  SPI.begin(40, 39, 14, 12);                        // Cardputer microSD: SCK, MISO, MOSI, CS
+  sdOK = SD.begin(12, SPI, 25000000);
+  if (!sdOK) return;
+  if (!SD.exists(TAPE_DIR)) SD.mkdir(TAPE_DIR);
+  if (!SD.exists(FX_DIR))   SD.mkdir(FX_DIR);
+}
+
+// ---- save the current take as /Talkputer/TAKE_001.wav, TAKE_002.wav, ... ----
+static void saveTake() {
+  if (!sdOK)       { bubble("NO SD CARD", "insert one and restart", C_RED); return; }
+  if (recLen == 0) { bubble("NOTHING TO SAVE", "record something first", C_RED); return; }
+  stopPlayback();
+  char path[48];
+  int n = 1;
+  for (; n < 1000; n++) {
+    snprintf(path, sizeof(path), "%s/TAKE_%03d.wav", TAPE_DIR, n);
+    if (!SD.exists(path)) break;
+  }
+  File f = SD.open(path, FILE_WRITE);
+  bool ok = (bool)f;
+  if (ok) {
+    uint8_t h[44];
+    uint32_t bytes = recLen * 2;
+    memcpy(h, "RIFF", 4); put32(h + 4, 36 + bytes); memcpy(h + 8, "WAVEfmt ", 8);
+    put32(h + 16, 16); put16(h + 20, 1); put16(h + 22, 1); put32(h + 24, SR);
+    put32(h + 28, SR * 2); put16(h + 32, 2); put16(h + 34, 16);
+    memcpy(h + 36, "data", 4); put32(h + 40, bytes);
+    ok = f.write(h, 44) == 44;
+    const uint8_t* p = (const uint8_t*)recBuf;
+    for (uint32_t left = bytes; ok && left; ) {
+      size_t chunk = left > 4096 ? 4096 : left;
+      ok = f.write(p, chunk) == chunk;
+      p += chunk; left -= chunk;
+    }
+    f.close();
+  }
+  if (ok) bubble("SAVED!", baseName(path), rgb(20, 130, 50), 2000);
+  else    bubble("SAVE FAILED", "is the card full?", C_RED);
+}
+
+// ---- load any 8/16-bit PCM .wav (mono or stereo, 4-48 kHz) onto the tape ----
+static bool loadWav(const char* path, char* msg, size_t msgLen) {
+  File f = SD.open(path, FILE_READ);
+  if (!f) { snprintf(msg, msgLen, "can't open the file"); return false; }
+  uint8_t h[16];
+  if (f.read(h, 12) != 12 || memcmp(h, "RIFF", 4) || memcmp(h + 8, "WAVE", 4)) {
+    f.close(); snprintf(msg, msgLen, "not a .wav file"); return false;
+  }
+  uint16_t fmt = 0, ch = 0, bits = 0; uint32_t rate = 0, dataLen = 0; bool haveData = false;
+  while (f.available() >= 8) {
+    uint8_t c[8];
+    if (f.read(c, 8) != 8) break;
+    uint32_t len = get32(c + 4);
+    if (!memcmp(c, "fmt ", 4) && len >= 16) {
+      f.read(h, 16);
+      fmt = get16(h); ch = get16(h + 2); rate = get32(h + 4); bits = get16(h + 14);
+      if (len > 16) f.seek(f.position() + len - 16 + (len & 1));
+    } else if (!memcmp(c, "data", 4)) {
+      dataLen = len; haveData = true; break;
+    } else {
+      f.seek(f.position() + len + (len & 1));
+    }
+  }
+  if (!haveData || fmt != 1 || (bits != 8 && bits != 16) || ch < 1 || ch > 2 || rate < 4000 || rate > 48000) {
+    f.close(); snprintf(msg, msgLen, "needs 8/16-bit PCM wav"); return false;
+  }
+  stopPlayback();
+
+  // stream frames from the file, mixing to mono
+  static uint8_t ibuf[1024];
+  size_t ilen = 0, ipos = 0;
+  uint32_t left = dataLen;
+  const int frameBytes = ch * bits / 8;
+  auto nextFrame = [&](float& v) -> bool {
+    if (left < (uint32_t)frameBytes) return false;
+    if (ipos + frameBytes > ilen) {
+      size_t keep = ilen - ipos;
+      memmove(ibuf, ibuf + ipos, keep);
+      size_t want = sizeof(ibuf) - keep;
+      if (want > left) want = left;
+      ilen = keep + f.read(ibuf + keep, want);
+      ipos = 0;
+      if (ilen < (size_t)frameBytes) return false;
+    }
+    float s = 0;
+    for (int k = 0; k < ch; k++) {
+      if (bits == 16) s += (int16_t)get16(ibuf + ipos + k * 2);
+      else            s += ((int)ibuf[ipos + k] - 128) * 256;
+    }
+    v = s / ch;
+    ipos += frameBytes; left -= frameBytes;
+    return true;
+  };
+
+  // resample to SR with linear interpolation
+  const float step = (float)rate / SR;
+  float pos = 0, s0 = 0, s1 = 0;
+  long have = -1;                                    // index of s1
+  size_t o = 0;
+  bool more = true;
+  while (o < recCap) {
+    long need = (long)pos + 1;
+    while (have < need && (more = nextFrame((s0 = s1, s1)))) have++;
+    if (!more) {
+      if (have >= 0 && pos <= (float)have) recBuf[o++] = (int16_t)s1;   // the very last frame
+      break;
+    }
+    float fr = pos - (long)pos;
+    float v = s0 + (s1 - s0) * fr;
+    recBuf[o++] = (int16_t)fminf(fmaxf(v, -32768.0f), 32767.0f);
+    pos += step;
+  }
+  bool cut = more && left > 0;
+  f.close();
+  recLen = o;
+  snprintf(msg, msgLen, cut ? "first %.1f sec (tape full)" : "%.1f sec - SPACE to play", (float)recLen / SR);
+  return recLen > SR / 10;
+}
+
+// ---- tape browser ----
+static constexpr int MAX_TAPES = 40;
+static char     tapeNames[MAX_TAPES][32];
+static float    tapeSecs[MAX_TAPES];
+static int      nTapes = 0, tapeSel = 0;
+static uint32_t delArmedAt = 0;
+
+static int cmpNames(const void* a, const void* b) { return strcasecmp((const char*)a, (const char*)b); }
+
+static void scanTapes() {
+  nTapes = 0;
+  if (!sdOK) return;
+  File dir = SD.open(TAPE_DIR);
+  if (!dir) return;
+  for (File f = dir.openNextFile(); f && nTapes < MAX_TAPES; f = dir.openNextFile()) {
+    const char* nm = baseName(f.name());
+    if (!f.isDirectory() && endsWithI(nm, ".wav") && nm[0] != '.' && strlen(nm) < 32) {
+      strcpy(tapeNames[nTapes], nm);
+      // duration from a standard 44-byte header (good enough for a label)
+      uint8_t h[44]; float secs = 0;
+      if (f.read(h, 44) == 44 && !memcmp(h + 12, "fmt ", 4)) {
+        uint32_t bps = get32(h + 28);
+        if (bps) secs = (float)(f.size() - 44) / bps;
+      }
+      tapeSecs[nTapes++] = secs;
+    }
+    f.close();
+  }
+  dir.close();
+  // names and seconds sort together: sort an index, then reorder
+  int idx[MAX_TAPES];
+  for (int i = 0; i < nTapes; i++) idx[i] = i;
+  std::sort(idx, idx + nTapes, [](int a, int b) { return strcasecmp(tapeNames[a], tapeNames[b]) < 0; });
+  char tn[MAX_TAPES][32]; float ts[MAX_TAPES];
+  for (int i = 0; i < nTapes; i++) { strcpy(tn[i], tapeNames[idx[i]]); ts[i] = tapeSecs[idx[i]]; }
+  for (int i = 0; i < nTapes; i++) { strcpy(tapeNames[i], tn[i]); tapeSecs[i] = ts[i]; }
+  if (tapeSel >= nTapes) tapeSel = nTapes ? nTapes - 1 : 0;
+}
+
+// ---- custom effect files ----
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static void loadCustomEffects() {
+  nCustom = 0;
+  if (!sdOK) return;
+  File dir = SD.open(FX_DIR);
+  if (!dir) return;
+  for (File f = dir.openNextFile(); f && nCustom < MAX_CUSTOM; f = dir.openNextFile()) {
+    const char* nm = baseName(f.name());
+    if (!f.isDirectory() && endsWithI(nm, ".fx") && nm[0] != '.') {
+      CustomFx c = {"", 1.0f, 0, 0, 0, 0, 0, false};
+      size_t nl = strlen(nm) - 3;
+      if (nl > sizeof(c.name) - 1) nl = sizeof(c.name) - 1;
+      memcpy(c.name, nm, nl); c.name[nl] = 0;
+      char buf[256];
+      int len = f.read((uint8_t*)buf, sizeof(buf) - 1);
+      buf[len > 0 ? len : 0] = 0;
+      char* save = nullptr;
+      for (char* line = strtok_r(buf, "\r\n", &save); line; line = strtok_r(nullptr, "\r\n", &save)) {
+        char* eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = 0; float v = strtof(eq + 1, nullptr);
+        if      (!strcmp(line, "rate"))    c.rate = clampf(v, 0.4f, 2.0f);
+        else if (!strcmp(line, "echo"))    c.echo = clampf(v, 0, 1);
+        else if (!strcmp(line, "robot"))   c.robot = clampf(v, 0, 1);
+        else if (!strcmp(line, "wobble"))  c.wobble = clampf(v, 0, 1);
+        else if (!strcmp(line, "radio"))   c.radio = clampf(v, 0, 1);
+        else if (!strcmp(line, "grit"))    c.grit = clampf(v, 0, 1);
+        else if (!strcmp(line, "reverse")) c.reverse = v > 0.5f;
+      }
+      customs[nCustom++] = c;
+    }
+    f.close();
+  }
+  dir.close();
+}
+
+static bool writeCustomEffect(const CustomFx& c) {
+  if (!sdOK) return false;
+  char path[48];
+  snprintf(path, sizeof(path), "%s/%s.fx", FX_DIR, c.name);
+  if (SD.exists(path)) SD.remove(path);
+  File f = SD.open(path, FILE_WRITE);
+  if (!f) return false;
+  char buf[200];
+  int n = snprintf(buf, sizeof(buf),
+                   "rate=%.2f\necho=%.2f\nrobot=%.2f\nwobble=%.2f\nradio=%.2f\ngrit=%.2f\nreverse=%d\n",
+                   c.rate, c.echo, c.robot, c.wobble, c.radio, c.grit, c.reverse ? 1 : 0);
+  bool ok = f.write((const uint8_t*)buf, n) == (size_t)n;
+  f.close();
+  return ok;
+}
+
+// ----------------------------------------------------------------------------
+// Tape browser screen
+// ----------------------------------------------------------------------------
+static void drawFooter(const char* text) {
+  canvas.fillRect(0, 119, 240, 16, C_BLACK);
+  canvas.setFont(&fonts::Font0);
+  canvas.setTextDatum(middle_left);
+  canvas.setTextColor(C_BODY_HI);
+  canvas.drawString(text, 4, 127);
+}
+
+static void drawHeader(const char* title, uint16_t col, const char* right) {
+  canvas.fillRect(0, 0, 240, 20, col);
+  canvas.setTextDatum(top_left);
+  canvas.setFont(&fonts::FreeSansBoldOblique9pt7b);
+  canvas.setTextColor(C_INK);
+  canvas.drawString(title, 6, 1);
+  canvas.setFont(&fonts::Font0);
+  canvas.setTextDatum(middle_right);
+  canvas.drawString(right, 234, 10);
+}
+
+static void drawFiles() {
+  const uint32_t now = millis();
+  canvas.fillScreen(rgb(28, 30, 38));
+  char right[20];
+  snprintf(right, sizeof(right), sdOK ? "%d tape%s" : "", nTapes, nTapes == 1 ? "" : "s");
+  drawHeader("OPEN A TAPE", rgb(240, 140, 40), right);
+
+  canvas.setTextDatum(middle_center);
+  if (!sdOK || nTapes == 0) {
+    canvas.setFont(&fonts::FreeSansBold9pt7b);
+    canvas.setTextColor(C_LABEL);
+    canvas.drawString(sdOK ? "NO TAPES YET" : "NO SD CARD", 120, 58);
+    canvas.setFont(&fonts::Font0);
+    canvas.setTextColor(C_BODY_LO);
+    canvas.drawString(sdOK ? "press S on the main screen to save one" : "insert a FAT32 card and restart", 120, 80);
+  } else {
+    const int ROWS = 7, RH = 13, Y0 = 24;
+    int top = tapeSel - 3;
+    if (top > nTapes - ROWS) top = nTapes - ROWS;
+    if (top < 0) top = 0;
+    for (int r = 0; r < ROWS && top + r < nTapes; r++) {
+      int i = top + r, y = Y0 + r * RH;
+      bool sel = (i == tapeSel);
+      if (sel) canvas.fillRoundRect(3, y, 234, RH - 1, 3, rgb(240, 140, 40));
+      // tiny cassette icon
+      uint16_t ic = sel ? C_INK : C_BODY_LO;
+      canvas.drawRoundRect(8, y + 2, 13, 8, 2, ic);
+      canvas.fillCircle(12, y + 6, 1, ic);
+      canvas.fillCircle(17, y + 6, 1, ic);
+      canvas.setFont(&fonts::Font0);
+      canvas.setTextColor(sel ? C_INK : C_LABEL);
+      canvas.setTextDatum(middle_left);
+      canvas.drawString(tapeNames[i], 26, y + 6);
+      char d[12];
+      if (tapeSecs[i] > 0) snprintf(d, sizeof(d), "%.1fs", tapeSecs[i]); else strcpy(d, "?");
+      canvas.setTextDatum(middle_right);
+      canvas.drawString(d, 232, y + 6);
+    }
+    if (nTapes > ROWS) {                              // scroll bar
+      int h = 91 * ROWS / nTapes, y = 24 + (91 - h) * top / (nTapes - ROWS);
+      canvas.fillRect(238, y, 2, h, C_BODY_LO);
+    }
+  }
+  drawFooter(";. pick  ENTER load  DEL delete  `back");
+  drawBubble(now);
+  canvas.pushSprite(0, 0);
+}
+
+static void filesInput(const Keys& k) {
+  for (int i = 0; i < k.n; i++) {
+    char c = k.ch[i];
+    if ((c == ';' || c == ':') && tapeSel > 0) tapeSel--;
+    if ((c == '.' || c == '>') && tapeSel < nTapes - 1) tapeSel++;
+  }
+  if (k.esc) { screen = SCR_MAIN; return; }
+  if (!sdOK || nTapes == 0) { if (k.enter) { screen = SCR_MAIN; enterLock = true; } return; }
+  char path[64];
+  snprintf(path, sizeof(path), "%s/%s", TAPE_DIR, tapeNames[tapeSel]);
+  if (k.enter) {
+    char msg[40];
+    if (loadWav(path, msg, sizeof(msg))) {
+      screen = SCR_MAIN; enterLock = true;
+      bubble("LOADED!", msg, rgb(20, 130, 50), 2200);
+    } else {
+      bubble("CAN'T LOAD", msg, C_RED, 2000);
+    }
+  }
+  if (k.del) {
+    if (delArmedAt && millis() - delArmedAt < 2500) {
+      SD.remove(path);
+      delArmedAt = 0;
+      scanTapes();
+      bubble("DELETED", "", C_RED, 1000);
+    } else {
+      delArmedAt = millis();
+      bubble("DELETE IT?", "press DEL again", C_RED, 2500);
+    }
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Effect Maker screen
+// ----------------------------------------------------------------------------
+struct EdRow { const char* label; float lo, hi, step; };
+static const EdRow ED_ROWS[] = {
+  {"PITCH", 0.40f, 2.00f, 0.05f},
+  {"ECHO",  0, 1, 0.1f},
+  {"ROBOT", 0, 1, 0.1f},
+  {"WOBBLE",0, 1, 0.1f},
+  {"RADIO", 0, 1, 0.1f},
+  {"GRIT",  0, 1, 0.1f},
+  {"REVERSE", 0, 1, 1},
+};
+static constexpr int ED_N = sizeof(ED_ROWS) / sizeof(ED_ROWS[0]);
+static int  edRow = 0, edSlot = -1, savedFx = FX_NORMAL;
+static char edName[11] = "";
+static const uint16_t C_CORAL = rgb(255, 110, 90);
+
+static float* edValue(int r) {
+  switch (r) {
+    case 0: return &editFx.rate;   case 1: return &editFx.echo;   case 2: return &editFx.robot;
+    case 3: return &editFx.wobble; case 4: return &editFx.radio;  case 5: return &editFx.grit;
+  }
+  return nullptr;
+}
+
+static void openEditor() {
+  stopPlayback();
+  savedFx = curFx;
+  if (curFx >= FX_COUNT && curFx < fxTotal()) {
+    edSlot = curFx - FX_COUNT;
+    editFx = customs[edSlot];
+    strlcpy(edName, editFx.name, sizeof(edName));
+  } else {
+    edSlot = -1;
+    editFx = {"", 1.0f, 0, 0, 0, 0, 0, false};
+    edName[0] = 0;
+  }
+  edRow = 0;
+  delArmedAt = 0;
+  screen = SCR_EDIT;
+  bubble("EFFECT MAKER", "mix your own voice", C_INK, 1600);
+}
+
+static void closeEditor(int newFx) {
+  stopPlayback();
+  curFx = (newFx < fxTotal()) ? newFx : FX_NORMAL;
+  screen = SCR_MAIN;
+  enterLock = true;
+}
+
+static void drawEditor() {
+  const uint32_t now = millis();
+  canvas.fillScreen(rgb(28, 30, 38));
+  drawHeader("EFFECT MAKER", C_CORAL, edName[0] ? edName : (edSlot < 0 ? "NEW" : ""));
+  if (mode == MODE_PLAY && (now / 300) % 2) canvas.fillTriangle(152, 5, 152, 15, 160, 10, C_INK);
+
+  for (int r = 0; r < ED_N; r++) {
+    int y = 23 + r * 13;
+    bool sel = (r == edRow);
+    if (sel) canvas.fillRoundRect(2, y - 1, 236, 13, 3, rgb(60, 64, 80));
+    canvas.setFont(&fonts::Font0);
+    canvas.setTextDatum(middle_left);
+    canvas.setTextColor(sel ? TFT_WHITE : C_LABEL);
+    canvas.drawString(ED_ROWS[r].label, 8, y + 5);
+    char val[12];
+    if (r == 6) {
+      bool on = editFx.reverse;
+      canvas.fillRoundRect(70, y + 1, 26, 9, 4, on ? C_CORAL : rgb(70, 74, 90));
+      canvas.fillCircle(on ? 91 : 75, y + 5, 3, TFT_WHITE);
+      strcpy(val, on ? "ON" : "OFF");
+    } else {
+      float v = *edValue(r);
+      float t = (v - ED_ROWS[r].lo) / (ED_ROWS[r].hi - ED_ROWS[r].lo);
+      canvas.fillRoundRect(70, y + 3, 130, 5, 2, rgb(70, 74, 90));
+      canvas.fillRoundRect(70, y + 3, (int)(130 * t + 0.5f), 5, 2, C_CORAL);
+      if (r == 0) canvas.drawFastVLine(70 + (int)(130 * (1.0f - 0.4f) / 1.6f), y + 1, 9, C_LABEL);   // 1.0x mark
+      canvas.fillRoundRect(70 + (int)(126 * t), y + 1, 5, 9, 1, sel ? TFT_WHITE : C_LABEL);
+      if (r == 0) snprintf(val, sizeof(val), "%.2fx", v);
+      else        snprintf(val, sizeof(val), "%d%%", (int)(v * 100 + 0.5f));
+    }
+    canvas.setTextDatum(middle_right);
+    canvas.drawString(val, 234, y + 5);
+  }
+
+  if (screen == SCR_NAME) {                           // name entry card
+    canvas.fillRoundRect(18, 30, 204, 70, 8, C_BLACK);
+    canvas.fillRoundRect(20, 32, 200, 66, 7, C_LABEL);
+    canvas.setFont(&fonts::Font0);
+    canvas.setTextColor(C_INK);
+    canvas.setTextDatum(top_center);
+    canvas.drawString("NAME YOUR EFFECT", 120, 38);
+    canvas.fillRoundRect(34, 50, 172, 22, 4, TFT_WHITE);
+    canvas.drawRoundRect(34, 50, 172, 22, 4, C_INK);
+    canvas.setFont(&fonts::FreeSansBold9pt7b);
+    canvas.setTextDatum(middle_left);
+    canvas.drawString(edName, 40, 61);
+    if ((now / 400) % 2) canvas.fillRect(41 + canvas.textWidth(edName), 54, 2, 14, C_CORAL);
+    canvas.setFont(&fonts::Font0);
+    canvas.setTextDatum(top_center);
+    canvas.setTextColor(rgb(90, 90, 96));
+    canvas.drawString("ENTER save   DEL erase   ` back", 120, 80);
+    drawFooter("letters and numbers, up to 10");
+  } else {
+    drawFooter(edSlot >= 0 ? ";. row ,/ set SPC try ENT save DEL" : ";. row  ,/ set  SPC try  ENT save");
+  }
+  drawBubble(now);
+  canvas.pushSprite(0, 0);
+}
+
+static void saveEditorEffect() {
+  CustomFx c = editFx;
+  strlcpy(c.name, edName, sizeof(c.name));
+  int slot = -1;
+  for (int i = 0; i < nCustom; i++) if (!strcasecmp(customs[i].name, c.name)) slot = i;
+  if (slot < 0) {
+    if (nCustom >= MAX_CUSTOM) { bubble("NO ROOM", "8 effects max - delete one", C_RED, 2200); screen = SCR_EDIT; return; }
+    slot = nCustom++;
+  }
+  customs[slot] = c;
+  bool onCard = writeCustomEffect(c);
+  closeEditor(FX_COUNT + slot);
+  char sub[40];
+  snprintf(sub, sizeof(sub), onCard ? "C%d - press / to find it" : "kept until power off (no SD)", slot + 1);
+  bubble(c.name, sub, rgb(20, 130, 50), 2400);
+}
+
+static void deleteEditorEffect() {
+  if (edSlot < 0) return;
+  char path[48];
+  snprintf(path, sizeof(path), "%s/%s.fx", FX_DIR, customs[edSlot].name);
+  if (sdOK) SD.remove(path);
+  for (int i = edSlot; i < nCustom - 1; i++) customs[i] = customs[i + 1];
+  nCustom--;
+  closeEditor(FX_NORMAL);
+  bubble("EFFECT DELETED", "", C_RED, 1400);
+}
+
+static void editorInput(const Keys& k) {
+  if (screen == SCR_NAME) {
+    for (int i = 0; i < k.n; i++) {
+      char c = k.ch[i];
+      size_t len = strlen(edName);
+      if (len >= 10) break;
+      if (isalnum((unsigned char)c) || c == '-' || c == '_') { edName[len] = toupper((unsigned char)c); edName[len + 1] = 0; }
+    }
+    if (k.space) { size_t len = strlen(edName); if (len && len < 10) { edName[len] = '-'; edName[len + 1] = 0; } }
+    if (k.del && edName[0]) edName[strlen(edName) - 1] = 0;
+    if (k.esc) screen = SCR_EDIT;
+    if (k.enter) {
+      if (!edName[0]) bubble("TYPE A NAME", "", C_RED, 1200);
+      else saveEditorEffect();
+    }
+    return;
+  }
+  for (int i = 0; i < k.n; i++) {
+    char c = k.ch[i];
+    if (c == ';' || c == ':') edRow = (edRow + ED_N - 1) % ED_N;
+    else if (c == '.' || c == '>') edRow = (edRow + 1) % ED_N;
+    else if (c == ',' || c == '<' || c == '/' || c == '?') {
+      int dir = (c == '/' || c == '?') ? 1 : -1;
+      if (edRow == 6) editFx.reverse = dir > 0;
+      else {
+        float* v = edValue(edRow);
+        const EdRow& R = ED_ROWS[edRow];
+        *v = clampf(roundf((*v + dir * R.step) / R.step) * R.step, R.lo, R.hi);
+      }
+    }
+  }
+  if (k.space) {
+    if (mode == MODE_PLAY) stopPlayback();
+    else if (recLen < SR / 10) bubble("NO TAPE YET!", "record first, then try it", C_RED);
+    else startPlayback(FX_PREVIEW);                   // plays with the live settings
+  }
+  if (k.enter) {
+    if (!edName[0]) snprintf(edName, sizeof(edName), "VOICE%d", nCustom + 1);
+    screen = SCR_NAME;
+  }
+  if (k.del && edSlot >= 0) {
+    if (delArmedAt && millis() - delArmedAt < 2500) deleteEditorEffect();
+    else { delArmedAt = millis(); bubble("DELETE EFFECT?", "press DEL again", C_RED, 2500); }
+  }
+  if (k.esc) {
+    int back = savedFx;
+    closeEditor(back);
+    bubble("CLOSED", "nothing saved", C_INK, 1200);
+  }
+}
+
 // ----------------------------------------------------------------------------
 // Recording (runs while the button is held)
 // ----------------------------------------------------------------------------
 static bool recordHeld() {
-  return M5Cardputer.Keyboard.keysState().enter || M5Cardputer.BtnA.isPressed();
+  bool held = M5Cardputer.Keyboard.keysState().enter || M5Cardputer.BtnA.isPressed();
+  if (!held) enterLock = false;
+  return held && !enterLock && screen == SCR_MAIN;
 }
 
 static void doRecord() {
@@ -780,6 +1448,10 @@ void setup() {
   canvas.setColorDepth(8);
   canvas.createSprite(240, 135);
 
+  // SD card first, so its buffers are in place before the tape grabs RAM
+  sdInit();
+  loadCustomEffects();
+
   // Grab the biggest RAM block we can for the tape (leave headroom)
   size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT);
   size_t want = largest > 48 * 1024 ? largest - 48 * 1024 : largest / 2;
@@ -795,6 +1467,7 @@ void setup() {
 
   char msg[40];
   snprintf(msg, sizeof(msg), "%.1f sec tape - hold ENTER", (float)recCap / SR);
+  if (!sdOK) strlcat(msg, " (no SD)", sizeof(msg));
   if (recCap) bubble("READY!", msg, C_BLACK, 2500);
   else        bubble("NO MEMORY :(", "can't make a tape", C_RED, 5000);
 
@@ -807,81 +1480,87 @@ void setup() {
 
 void loop() {
   M5Cardputer.update();
-  static bool prevSpace = false;
-  static std::vector<char> prevWord;
 
-  auto& ks = M5Cardputer.Keyboard.keysState();
-
-  // Record while held
+  // Record while held (main screen only)
   if (recordHeld() && recBuf) {
     doRecord();
-    prevWord.clear();
+    pollKeys();                     // swallow keys pressed while recording
     return;
   }
 
-  // Space: play / stop
-  if (ks.space && !prevSpace) {
-    if (mode == MODE_PLAY) {
-      stopPlayback();
-      bubble("STOPPED", "SPACE to play again");
-    } else {
-      startPlayback(curFx);
-      if (mode == MODE_PLAY) fxBubble(curFx, "playing... SPACE to stop");
-    }
-  }
-  prevSpace = ks.space;
+  Keys k = pollKeys();
 
-  // Character keys (edge-triggered)
-  for (char c : ks.word) {
-    if (std::find(prevWord.begin(), prevWord.end(), c) != prevWord.end()) continue;
-    if (c >= '0' && c <= '9') {
-      int fx = (c == '0') ? 9 : c - '1';
-      startPlayback(fx);
-      if (mode == MODE_PLAY) fxBubble(fx, FX[fx].blurb);
+  if (screen == SCR_FILES)      filesInput(k);
+  else if (screen != SCR_MAIN)  editorInput(k);
+  else {
+    // Space: play / stop
+    if (k.space) {
+      if (mode == MODE_PLAY) {
+        stopPlayback();
+        bubble("STOPPED", "SPACE to play again");
+      } else {
+        startPlayback(curFx);
+        if (mode == MODE_PLAY) fxBubble(curFx, "playing... SPACE to stop");
+      }
     }
-    else if (c == ' ')        { /* handled above */ }
-    else if (c == ',' || c == '/') {
-      curFx = (c == ',') ? (curFx + FX_COUNT - 1) % FX_COUNT : (curFx + 1) % FX_COUNT;
-      if (mode == MODE_PLAY) { startPlayback(curFx); fxBubble(curFx, FX[curFx].blurb); }
-      else fxBubble(curFx, "press SPACE to play");
-    }
-    else if (c == '-' || c == '_' || c == '=' || c == '+') {
-      bool up = (c == '=' || c == '+');
-      speedKnob = up ? fminf(2.0f, roundf((speedKnob + 0.1f) * 10) / 10)
-                     : fmaxf(0.5f, roundf((speedKnob - 0.1f) * 10) / 10);
-      char t[28];
-      snprintf(t, sizeof(t), "SPEED %.1fx", speedKnob);
-      const char* sub = (speedKnob < 0.95f) ? "slower & deeper"
-                      : (speedKnob > 1.05f) ? "faster & squeakier" : "normal speed";
-      if ((up && speedKnob >= 2.0f) || (!up && speedKnob <= 0.5f)) sub = "that's the limit!";
-      bubble(t, sub);
-    }
-    else if (c == ';' || c == ':' || c == '.' || c == '>') {
-      bool up = (c == ';' || c == ':');
-      volume = up ? min(255, volume + 25) : max(0, volume - 25);
-      M5Cardputer.Speaker.setVolume(volume);
-      char t[28];
-      snprintf(t, sizeof(t), "VOLUME %d%%", (volume * 100 + 127) / 255);
-      bubble(t, volume == 0 ? "muted" : up ? "louder" : "quieter");
-      M5Cardputer.Speaker.tone(1200, 25);   // sample beep at the new volume
-    }
-    else if (c == 'l' || c == 'L') {
-      loopOn = !loopOn;
-      bubble(loopOn ? "LOOP ON" : "LOOP OFF", loopOn ? "plays over and over" : "plays once");
+    for (int i = 0; i < k.n; i++) {
+      char c = k.ch[i];
+      if (c >= '0' && c <= '9') {
+        int fx = (c == '0') ? 9 : c - '1';
+        startPlayback(fx);
+        if (mode == MODE_PLAY) fxBubble(fx, fxBlurb(fx));
+      }
+      else if (c == ',' || c == '/') {
+        int n = fxTotal();
+        curFx = (c == ',') ? (curFx + n - 1) % n : (curFx + 1) % n;
+        if (mode == MODE_PLAY) { startPlayback(curFx); fxBubble(curFx, fxBlurb(curFx)); }
+        else fxBubble(curFx, "press SPACE to play");
+      }
+      else if (c == '-' || c == '_' || c == '=' || c == '+') {
+        bool up = (c == '=' || c == '+');
+        speedKnob = up ? fminf(2.0f, roundf((speedKnob + 0.1f) * 10) / 10)
+                       : fmaxf(0.5f, roundf((speedKnob - 0.1f) * 10) / 10);
+        char t[28];
+        snprintf(t, sizeof(t), "SPEED %.1fx", speedKnob);
+        const char* sub = (speedKnob < 0.95f) ? "slower & deeper"
+                        : (speedKnob > 1.05f) ? "faster & squeakier" : "normal speed";
+        if ((up && speedKnob >= 2.0f) || (!up && speedKnob <= 0.5f)) sub = "that's the limit!";
+        bubble(t, sub);
+      }
+      else if (c == ';' || c == ':' || c == '.' || c == '>') {
+        bool up = (c == ';' || c == ':');
+        volume = up ? min(255, volume + 25) : max(0, volume - 25);
+        M5Cardputer.Speaker.setVolume(volume);
+        char t[28];
+        snprintf(t, sizeof(t), "VOLUME %d%%", (volume * 100 + 127) / 255);
+        bubble(t, volume == 0 ? "muted" : up ? "louder" : "quieter");
+        M5Cardputer.Speaker.tone(1200, 25);   // sample beep at the new volume
+      }
+      else if (c == 'l' || c == 'L') {
+        loopOn = !loopOn;
+        bubble(loopOn ? "LOOP ON" : "LOOP OFF", loopOn ? "plays over and over" : "plays once");
+      }
+      else if (c == 's' || c == 'S') saveTake();
+      else if (c == 'o' || c == 'O') {
+        stopPlayback();
+        scanTapes();
+        delArmedAt = 0;
+        screen = SCR_FILES;
+      }
+      else if (c == 'e' || c == 'E') openEditor();
     }
   }
-  prevWord = ks.word;
 
   // Keep audio flowing
-  if (mode == MODE_PLAY) {
-    pumpPlayback();
-  }
+  if (mode == MODE_PLAY) pumpPlayback();
 
   // ~20 fps UI
   static uint32_t lastDraw = 0;
   if (millis() - lastDraw > 50) {
     lastDraw = millis();
-    drawUI();
+    if (screen == SCR_FILES)     drawFiles();
+    else if (screen != SCR_MAIN) drawEditor();
+    else                         drawUI();
   }
   if (mode == MODE_PLAY) pumpPlayback();
   delay(1);

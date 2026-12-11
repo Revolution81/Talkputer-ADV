@@ -23,6 +23,7 @@
 #include <M5Cardputer.h>
 #include <SPI.h>
 #include <SD.h>
+#include "talkputer_types.h"
 #include <math.h>
 #include <algorithm>
 
@@ -159,16 +160,6 @@ static inline void  dlWrite(float v)  { P.dl[P.di & (DL_LEN - 1)] = v; P.di++; }
 // ----------------------------------------------------------------------------
 // Custom effects (made in the Effect Maker, saved on the SD card)
 // ----------------------------------------------------------------------------
-struct CustomFx {
-  char  name[12];
-  float rate;     // pitch + speed, 0.40 .. 2.00
-  float echo;     // 0..1
-  float robot;    // 0..1
-  float wobble;   // 0..1
-  float radio;    // 0..1
-  float grit;     // 0..1
-  bool  reverse;
-};
 static constexpr int MAX_CUSTOM = 8;
 static constexpr int FX_PREVIEW = 99;            // the Effect Maker's live preview
 static CustomFx customs[MAX_CUSTOM];
@@ -198,7 +189,6 @@ static void fxLabel(int fx, char* out) {
 }
 
 // Which tape animations an effect gets
-struct FxLook { bool gear, rings, wobble, fizz, shake, zip, stutter; };
 static FxLook fxLook(int fx) {
   FxLook L = {};
   const CustomFx* c = customOf(fx);
@@ -837,7 +827,6 @@ static void bootAnimation() {
 // ----------------------------------------------------------------------------
 // Keyboard: edge-triggered key presses shared by every screen
 // ----------------------------------------------------------------------------
-struct Keys { char ch[8]; int n; bool enter, del, space, esc; };
 static Keys pollKeys() {
   static std::vector<char> prev;
   static bool pe = false, pd = false, ps = false;

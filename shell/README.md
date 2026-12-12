@@ -10,7 +10,7 @@ The shell was designed around M5Stack's published 3D model of the Cardputer ADV 
 
 | File | Colour | Print orientation (as exported) | Notes |
 |---|---|---|---|
-| `talkputer_body.stl` | Silver / light grey | Floor down | About 69 × 95 × 23 mm. No supports needed. |
+| `talkputer_body.stl` | Silver / light grey | Floor down | About 69 × 95 × 24.4 mm. No supports needed. **Pause at 2.8 mm to add magnets** (see below). |
 | `talkputer_rec_key.stl` | **Red** | Key face down | The REC key. |
 | `talkputer_rec_plunger.stl` | Any | Lying flat | The small part that slides through the deck. |
 | `talkputer_key_bar.stl` | Dark grey / black | Plate down, keys up | Three decorative piano keys (stop, play, fast-forward). |
@@ -23,12 +23,24 @@ The shell was designed around M5Stack's published 3D model of the Cardputer ADV 
 2. **Red key.** Press the red key onto the plunger end sticking out of the deck. Use a tiny drop of glue if it's loose. Don't glue the plunger to the shell.
 3. **Key bar.** Glue the dark key bar into the shallow pocket next to the red key.
 4. **Cardputer.** Line up the four LEGO holes on the back of the Cardputer (along its screen edge) with the four pegs in the shell, and set it down onto them. There are no snap lips, so it drops straight in.
-5. **Screws (recommended).** To lock it in, put two **M2 × 5 mm countersunk screws** through the holes in the back of the shell into the Cardputer's brass inserts. Snug them up, but don't overtighten.
+5. **Screws (recommended).** To lock it in, put two **M2 × 6 mm countersunk screws** through the holes in the back of the shell into the Cardputer's brass inserts. Snug them up, but don't overtighten.
 6. **To remove it:** undo the two screws and lift the Cardputer out. No force needed.
 
 Pressing the red key pushes G0. The Cardputer's button springs the key back out.
 
 **Peg fit:** the pegs are 4.7 mm for the 4.9 mm LEGO holes. If they're too tight or too loose on your printer, change `PEG_D` in `build_recorder.py` and rebuild, or ask for adjusted files.
+
+## Magnets (pause and insert)
+
+The floor has eight sealed pockets, four along each end, for **6 × 2 mm round magnets**. They pull on the Cardputer's built-in magnets, so it snaps onto the pegs and stays put.
+
+1. **Add a pause in your slicer** at **2.8 mm**: right after the last layer where the round pockets are still open, before the layer that covers them.
+   - **PrusaSlicer / OrcaSlicer / Bambu Studio:** in the preview, drag the layer slider to the first layer that closes the pockets (3.0 mm with 0.2 mm layers), then right-click the "+" and choose **Add pause**.
+   - **Cura:** Extensions › Post Processing › Pause at height, set to **2.8 mm**.
+2. **Check which way up each magnet goes before the print pauses.** Hold each magnet against the back of the Cardputer and mark the face that **pulls toward it**. That face must point **up**, toward the Cardputer, in the case. If a magnet goes in upside down, it pushes the Cardputer away.
+3. **When it pauses,** drop the magnets in, marked face up, with a tiny dab of glue so the nozzle can't drag them out. They sit 0.2 mm below the surface. Then resume. The printer seals them in under a 0.4 mm skin.
+
+The pockets are 6.4 mm across and 2.2 mm deep. Change `MAG_XS`, `MAG_Y` or `MAGNETS` in `build_recorder.py` to move them or turn them off.
 
 ## What stays open
 

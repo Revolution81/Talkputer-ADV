@@ -22,7 +22,8 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else "."
 CLR = 0.25
 WALL = 2.4
 HANDLE = False                          # optional back finger loop (off: the body is easy to hold as is)
-FLOOR = 5.0 if HANDLE else 2.0
+MAGNETS = True                          # sealed-in 6x2 mm magnets in the floor (pause the print to add them)
+FLOOR = 5.0 if HANDLE else (3.2 if MAGNETS else 2.0)
 Z0 = -9.0 - CLR - FLOOR                 # print bed
 IX, IY = 27.0 + CLR, 42.0 + CLR         # pocket half sizes
 OY = IY + WALL
@@ -268,9 +269,25 @@ for y in LEGO_YS:
     tip = m3d.Manifold.cylinder(0.6, PEG_D / 2, PEG_D / 2 - 0.6, 48).translate([LEGO_X, y, floor_top + PEG_H - 0.61])
     body = body + shaft + tip
 for y in SCREW_YS:
-    # M2 countersunk screw from the back into the Cardputer's brass insert (M2 x 5 mm)
+    # M2 countersunk screw from the back into the Cardputer's brass insert (M2 x 6 mm with the thicker floor)
     body = body - m3d.Manifold.cylinder(FLOOR + 2, 1.15, 1.15, 32).translate([LEGO_X, y, Z0 - 1])
     body = body - m3d.Manifold.cylinder(1.0, 2.05, 1.05, 32).translate([LEGO_X, y, Z0 - 0.01])
+
+# ---- sealed magnet pockets (pause-and-insert) ----
+# Four 6x2 mm round magnets along each end, closed over with a thin 0.4 mm skin so they
+# pull strongly on the Cardputer's built-in magnets. Pause the print at MAG_PAUSE_Z.
+MAG_D, MAG_H = 6.4, 2.2                  # pocket for a 6 x 2 mm magnet (a little room all round)
+MAG_TOP_SKIN = 0.4
+MAG_XS = (-16.0, -4.0, 8.0, 20.0)
+MAG_Y = 35.0
+MAG_Z1 = Z0 + FLOOR - MAG_TOP_SKIN       # pocket top (= where to pause, measured from the bed)
+MAG_Z0 = MAG_Z1 - MAG_H
+MAG_PAUSE_Z = MAG_Z1 - Z0
+if MAGNETS:
+    for sy in (-1, 1):
+        for x in MAG_XS:
+            body = body - m3d.Manifold.cylinder(MAG_H, MAG_D / 2, MAG_D / 2, 48).translate([x, sy * MAG_Y, MAG_Z0])
+    print(f"magnet pockets: pause the print at {MAG_PAUSE_Z:.2f} mm (pocket floor at {MAG_Z0 - Z0:.2f} mm)")
 
 shell = body
 

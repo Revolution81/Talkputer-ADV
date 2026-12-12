@@ -263,13 +263,6 @@ static void bubble(const char* title, const char* sub = "", uint16_t color = C_B
   bubbleUntil   = (ms == 0xFFFFFFFF) ? ms : millis() + ms;
 }
 
-// "3 - SLOW-MO" style title for an effect
-static void fxBubble(int fx, const char* sub) {
-  char t[28], lab[12];
-  fxLabel(fx, lab);
-  snprintf(t, sizeof(t), "%s - %s", lab, fxName(fx));
-  bubble(t, sub);
-}
 
 // Stamp-S3A RGB LED (WS2812 on G21). Its power is shared with the display
 // backlight, so it works whenever the screen is on. Red = recording.
@@ -651,7 +644,7 @@ static void drawHub(int cx, int cy, float ang, bool gear) {
   }
 }
 
-// Speech bubble (drawn on top of every screen)
+// Speech bubble, only for the messages that matter (saves, loads, errors). Drawn on top of every screen.
 static void drawBubble(uint32_t now) {
   if (bubbleUntil && (bubbleUntil == 0xFFFFFFFF || now < bubbleUntil)) {
     const bool hasSub = bubbleSub[0] != 0;
@@ -1264,7 +1257,6 @@ static void openEditor() {
   edRow = 0;
   delArmedAt = 0;
   screen = SCR_EDIT;
-  bubble("EFFECT MAKER", "mix your own voice", C_INK, 1600);
 }
 
 static void closeEditor(int newFx) {
@@ -1408,7 +1400,6 @@ static void editorInput(const Keys& k) {
   if (k.esc) {
     int back = savedFx;
     closeEditor(back);
-    bubble("CLOSED", "nothing saved", C_INK, 1200);
   }
 }
 
@@ -1427,9 +1418,6 @@ static void doRecord() {
   mode = MODE_REC;
   recLed(true);
   recLen = 0;
-  bubble("RECORDING", M5Cardputer.BtnA.isPressed() ? "let go of the button to stop"
-                                                    : "let go of ENTER to stop",
-         C_RED, 0xFFFFFFFF);
   recLevel = 0.0f;
   uint32_t lastDraw = 0;
 
@@ -1462,7 +1450,7 @@ static void doRecord() {
     char sub[40];
     snprintf(sub, sizeof(sub), "%.1f sec - SPACE to hear it", (float)recLen / SR);
     bool full = recLen + REC_CHUNK * 2 >= recCap;
-    bubble(full ? "TAPE FULL!" : "GOT IT!", sub, full ? C_RED : rgb(20, 130, 50), 2200);
+    if (full) bubble("TAPE FULL!", sub, C_RED, 2200);
     beep(1760, 40);
   } else {
     bubble("TOO SHORT!", "hold ENTER while you talk", C_RED);
@@ -1533,8 +1521,7 @@ void setup() {
     char sub[40];
     snprintf(sub, sizeof(sub), "last start stopped at: %s", STAGE_NAME[crashedAt < 9 ? crashedAt : 0]);
     bubble("RECOVERED", sub, C_RED, 6000);
-  } else if (recCap) bubble("READY!", msg, C_BLACK, 2500);
-  else               bubble("NO MEMORY :(", "can't make a tape", C_RED, 5000);
+  } else if (!recCap) bubble("NO MEMORY :(", "can't make a tape", C_RED, 5000);
 
   // cassette drops into the deck, then a "clunk" and a chirp
   bootStage(ST_ANIM);
@@ -1565,10 +1552,8 @@ void loop() {
     if (k.space) {
       if (mode == MODE_PLAY) {
         stopPlayback();
-        bubble("STOPPED", "SPACE to play again");
       } else {
         startPlayback(curFx);
-        if (mode == MODE_PLAY) fxBubble(curFx, "playing... SPACE to stop");
       }
     }
     for (int i = 0; i < k.n; i++) {
@@ -1576,37 +1561,25 @@ void loop() {
       if (c >= '0' && c <= '9') {
         int fx = (c == '0') ? 9 : c - '1';
         startPlayback(fx);
-        if (mode == MODE_PLAY) fxBubble(fx, fxBlurb(fx));
       }
       else if (c == ',' || c == '/') {
         int n = fxTotal();
         curFx = (c == ',') ? (curFx + n - 1) % n : (curFx + 1) % n;
-        if (mode == MODE_PLAY) { startPlayback(curFx); fxBubble(curFx, fxBlurb(curFx)); }
-        else fxBubble(curFx, "press SPACE to play");
+        if (mode == MODE_PLAY) startPlayback(curFx);
       }
       else if (c == '-' || c == '_' || c == '=' || c == '+') {
         bool up = (c == '=' || c == '+');
         speedKnob = up ? fminf(2.0f, roundf((speedKnob + 0.1f) * 10) / 10)
                        : fmaxf(0.5f, roundf((speedKnob - 0.1f) * 10) / 10);
-        char t[28];
-        snprintf(t, sizeof(t), "SPEED %.1fx", speedKnob);
-        const char* sub = (speedKnob < 0.95f) ? "slower & deeper"
-                        : (speedKnob > 1.05f) ? "faster & squeakier" : "normal speed";
-        if ((up && speedKnob >= 2.0f) || (!up && speedKnob <= 0.5f)) sub = "that's the limit!";
-        bubble(t, sub);
       }
       else if (c == ';' || c == ':' || c == '.' || c == '>') {
         bool up = (c == ';' || c == ':');
         volume = up ? min(255, volume + 25) : max(0, volume - 25);
         M5Cardputer.Speaker.setVolume(volume);
-        char t[28];
-        snprintf(t, sizeof(t), "VOLUME %d%%", (volume * 100 + 127) / 255);
-        bubble(t, volume == 0 ? "muted" : up ? "louder" : "quieter");
         beep(1200, 25);   // sample beep at the new volume
       }
       else if (c == 'l' || c == 'L') {
         loopOn = !loopOn;
-        bubble(loopOn ? "LOOP ON" : "LOOP OFF", loopOn ? "plays over and over" : "plays once");
       }
       else if (c == 's' || c == 'S') saveTake();
       else if (c == 'o' || c == 'O') {

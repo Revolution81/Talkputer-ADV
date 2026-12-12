@@ -78,7 +78,13 @@ The whole screen is an animated cassette tape:
 
 ## Speech bubbles
 
-Every key shows a speech bubble saying what it just did, like "RECORDING", "4 - ROBOT", "SPEED 1.3x" or "LOOP ON", with a short hint underneath. That way anyone who picks it up can work it out.
+A speech bubble only pops up when there's something worth knowing that the tape can't show:
+- **Saving and loading:** a tape was saved, loaded or deleted, or an effect was saved in the Effect Maker.
+- **Delete check:** "press DEL again" before anything is deleted.
+- **Problems:** no SD card, tape full, too short, can't load a file, no tape recorded yet.
+- **Crash recovery:** a note after a start that didn't finish.
+
+Everything else shows on the cassette itself: the effect name on the label, the spinning reels, the speed dial and the volume bars.
 
 ## Effects
 

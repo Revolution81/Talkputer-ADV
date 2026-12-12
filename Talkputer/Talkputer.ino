@@ -52,6 +52,9 @@ static constexpr size_t   OUT_CHUNK   = 1024;    // samples per speaker chunk
 static constexpr float    MAX_SECONDS = 30.0f;   // hard cap on clip length
 static constexpr size_t   DL_LEN      = 4096;    // delay line (power of two, 256 ms)
 static constexpr float    TWO_PI_F    = 6.2831853f;
+static constexpr float    OUT_GAIN    = 3.5f;    // playback loudness boost (soft-limited, ~+7 dB on speech)
+static constexpr uint8_t  BEEP_CH     = 7;       // UI beeps get their own, quieter channel
+static constexpr uint8_t  BEEP_VOL    = 64;      // ~1/4 of full channel volume
 
 // ----------------------------------------------------------------------------
 // Effects
@@ -284,6 +287,12 @@ static void recLed(bool on) {
 #endif
 }
 
+// UI beeps play on their own channel at a lower level than the voice
+static void beep(float freq, uint32_t ms) {
+  M5Cardputer.Speaker.setChannelVolume(BEEP_CH, BEEP_VOL);
+  M5Cardputer.Speaker.tone(freq, ms, BEEP_CH, true);
+}
+
 static void audioToMic() {
   if (micOn) return;
   M5Cardputer.Speaker.stop();
@@ -298,6 +307,7 @@ static void audioToSpeaker() {
   M5Cardputer.Mic.end();
   M5Cardputer.Speaker.begin();
   M5Cardputer.Speaker.setVolume(volume);
+  M5Cardputer.Speaker.setChannelVolume(0, 255);
   micOn = false;
 }
 
@@ -452,8 +462,10 @@ static void pumpPlayback() {
         P.active = false;
         break;
       }
-      if (s > 32767.0f) s = 32767.0f;
-      if (s < -32768.0f) s = -32768.0f;
+      // Loudness: boost the voice and round off the peaks smoothly (no harsh clipping).
+      // Speech has a low average level compared with its peaks, so without this it
+      // sounds far quieter than a beep at the same volume setting.
+      s = 32000.0f * tanhf(s * (OUT_GAIN / 32767.0f));
       buf[n++] = (int16_t)s;
     }
     if (n) {
@@ -835,7 +847,7 @@ static void drawUI() {
   canvas.fillRect(204, 125, 3, 4, C_BODY_HI);
   for (int i = 0; i < 5; i++) {
     int h = 2 + i * 2;
-    canvas.fillRect(214 + i * 5, 131 - h, 3, h, (volume * 5 / 256 > i) ? C_BODY_HI : C_BODY_LO);
+    canvas.fillRect(214 + i * 5, 131 - h, 3, h, ((volume + 50) / 51 > i) ? C_BODY_HI : C_BODY_LO);
   }
 
   drawBubble(now);
@@ -1451,7 +1463,7 @@ static void doRecord() {
     snprintf(sub, sizeof(sub), "%.1f sec - SPACE to hear it", (float)recLen / SR);
     bool full = recLen + REC_CHUNK * 2 >= recCap;
     bubble(full ? "TAPE FULL!" : "GOT IT!", sub, full ? C_RED : rgb(20, 130, 50), 2200);
-    M5Cardputer.Speaker.tone(1760, 40);
+    beep(1760, 40);
   } else {
     bubble("TOO SHORT!", "hold ENTER while you talk", C_RED);
   }
@@ -1496,6 +1508,7 @@ void setup() {
   bootStage(ST_SPEAKER);
   M5Cardputer.Speaker.begin();
   M5Cardputer.Speaker.setVolume(volume);
+  M5Cardputer.Speaker.setChannelVolume(0, 255);
   micOn = false;
   bootStage(ST_LED);
   ledEnabled = !skipLED;
@@ -1526,9 +1539,9 @@ void setup() {
   // cassette drops into the deck, then a "clunk" and a chirp
   bootStage(ST_ANIM);
   bootAnimation();
-  M5Cardputer.Speaker.tone(180, 40);
+  beep(180, 40);
   delay(60);
-  M5Cardputer.Speaker.tone(1320, 60);
+  beep(1320, 60);
 }
 
 void loop() {
@@ -1589,7 +1602,7 @@ void loop() {
         char t[28];
         snprintf(t, sizeof(t), "VOLUME %d%%", (volume * 100 + 127) / 255);
         bubble(t, volume == 0 ? "muted" : up ? "louder" : "quieter");
-        M5Cardputer.Speaker.tone(1200, 25);   // sample beep at the new volume
+        beep(1200, 25);   // sample beep at the new volume
       }
       else if (c == 'l' || c == 'L') {
         loopOn = !loopOn;

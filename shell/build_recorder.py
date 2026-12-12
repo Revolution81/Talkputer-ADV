@@ -127,11 +127,15 @@ body = body - box(-20.5, -12.5, IY - 1, OY + 1, -6.8, -0.8)
 # left end: Grove / side opening and the small slot next to it
 body = body - box(-25.8, -12.2, -OY - 1, -IY + 1, -1.0, 6.0)
 body = body - box(-10.8, -5.2, -OY - 1, -IY + 1, -0.8, 2.3)
-# top edge (through the deck): microSD slot; relief pocket over the power switch
+# top edge (through the deck): microSD slot; finger slot over the power switch
 body = body - box(DECK_X - 1, -IX + 1, -18.3, -3.7, -1.0, 2.0)
-# deck stays solid over the power switch; a shallow relief pocket in its inner wall
-# gives the switch ~0.5 mm of clearance all round so nothing rubs it
-body = body - box(-IX - 1.2, -IX + 0.5, SW_Y0 - 0.5, SW_Y1 + 0.5, SW_Z0 - 0.5, SW_Z1 + 0.5)
+# Wide finger slot over the power switch: it spans the whole gap between the
+# piano keys and the REC key (~16 mm, a fingertip's width) and is open from the
+# front, with rounded-off top edges, so a fingertip can drop in and flick the switch.
+FS_Y0, FS_Y1 = 0.0, 15.8
+body = body - box(DECK_X - 1, -IX + 1, FS_Y0, FS_Y1, SW_Z0 - 0.5, 40)
+body = body - hull(box(DECK_X - 1, -IX + 1, FS_Y0, FS_Y1, TOP_HI - 2.0, TOP_HI - 1.99),
+                   box(DECK_X - 1, -IX + 1, FS_Y0 - 1.6, FS_Y1 + 1.6, TOP_HI + 0.01, TOP_HI + 0.02))
 
 # ======================================================================
 # REC PLUNGER (pushes the side button)
@@ -201,9 +205,9 @@ for (y0, y1), sym in zip(key_ys, symbols):
 # ======================================================================
 # wordmark on the deck's front strip, small REC label over the red key, grille on the right
 deck_cx = (DECK_X + (-IX)) / 2
-body = body - engrave_top(text_cs("TALKPUTER", 4.6, style="italic"), deck_cx, -13.0, TOP_HI, 0.6)
+body = body - engrave_top(text_cs("TALKPUTER", 4.6, style="italic"), deck_cx, -18.5, TOP_HI, 0.6)
 body = body - engrave_top(text_cs("REC", 2.6), deck_cx, BTN_Y, TOP_HI, 0.5)
-rdot = m3d.Manifold.extrude(m3d.CrossSection.circle(0.9, 24), 0.62).translate([deck_cx, BTN_Y - 5.0, TOP_HI - 0.6])
+rdot = m3d.Manifold.extrude(m3d.CrossSection.circle(0.9, 24), 0.62).translate([deck_cx, BTN_Y + 5.2, TOP_HI - 0.6])
 body = body - rdot
 for i, xx in enumerate(np.linspace(DECK_X + 3.3, -IX - 2.3, 5)):
     body = body - box(xx - 0.55, xx + 0.55, 28.0, 40.0, TOP_HI - 0.8, TOP_HI + 1)

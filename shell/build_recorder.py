@@ -120,7 +120,7 @@ lips = (
     + ramp_lip(-3.0, IX - 3.5, -IY - 0.5, -IY + 0.8, LIP_LO_Z, TOP_LO, -IY - 0.3, "y")       # left end
 )
 SNAP_LIPS = False                        # off: the lips held so tightly the Cardputer was hard to remove.
-                                         # It now sits on the LEGO pegs; the M2 screws lock it in.
+                                         # It now sits on the LEGO pegs; magnets in the floor hold it down.
 if SNAP_LIPS:
     body = body + (lips ^ rbox(DECK_X, OX_KB, -OY, OY, Z0, TOP_HI, R_BODY))
 
@@ -256,14 +256,14 @@ if HANDLE:
   body = body - half_dovetail(SLOT_Y0, SLOT_Y1, H_X0 - DT_CLR, DT_MOUTH + 2 * DT_CLR, DT_WIDE + 2 * DT_CLR,
                             Z0 - 0.01, DT_DEPTH + DT_CLR + 0.01)
 
-# ---- hold-down: LEGO pegs + optional M2 screws ----
+# ---- hold-down: LEGO pegs (the magnets below do the holding; no screws needed) ----
 # The Cardputer ADV's back has four LEGO-compatible holes (4.9 mm) and two M2 brass
 # inserts along its screen edge (measured from M5Stack's model).
 LEGO_X = -23.0
 LEGO_YS = (-36.0, -20.0, 20.0, 36.0)
 PEG_D = 4.7                              # snug in a 4.9 mm hole; print a little bigger/smaller to tune
 PEG_H = 3.0                              # how far the pegs reach into the holes
-SCREW_YS = (-28.0, 28.0)
+SCREW_YS = ()                          # M2 screw holes removed: the magnets hold it well
 floor_top = Z0 + FLOOR
 for y in LEGO_YS:
     shaft = m3d.Manifold.cylinder(PEG_H - 0.6, PEG_D / 2, PEG_D / 2, 48).translate([LEGO_X, y, floor_top - 0.01])

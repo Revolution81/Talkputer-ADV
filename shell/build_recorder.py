@@ -36,7 +36,7 @@ R_BODY = 3.2
 
 # ---------------- side button (measured from the model) ----------------
 # G0 is on the top edge, top-RIGHT, next to the Stamp module (measured from the model)
-BTN_Y, BTN_Z = 21.1, 4.0              # centre of the key's raised middle
+BTN_Y, BTN_Z = 20.0, 4.0              # centre of the key's raised middle (checked against a real ADV)
 BTN_FACE_X = -26.5                       # that middle sits 0.5 mm into the edge
 # power switch: oval opening on the top edge, slides sideways
 SW_Y0, SW_Y1, SW_Z0, SW_Z1 = 5.25, 12.25, 1.25, 6.25
@@ -132,11 +132,11 @@ body = body - box(-20.5, -12.5, IY - 1, OY + 1, -6.8, -0.8)
 body = body - box(-25.8, -12.2, -OY - 1, -IY + 1, -1.0, 6.0)
 body = body - box(-10.8, -5.2, -OY - 1, -IY + 1, -0.8, 2.3)
 # top edge (through the deck): microSD slot; finger slot over the power switch
-body = body - box(DECK_X - 1, -IX + 1, -18.3, -3.7, -1.0, 2.0)
+body = body - box(DECK_X - 1, -IX + 1, -21.0, -6.5, -1.0, 2.0)   # lined up with a real ADV's card slot
 # Wide finger slot over the power switch: it spans the whole gap between the
 # piano keys and the REC key (~16 mm, a fingertip's width) and is open from the
 # front, with rounded-off top edges, so a fingertip can drop in and flick the switch.
-FS_Y0, FS_Y1 = 0.0, 15.8
+FS_Y0, FS_Y1 = 0.0, 14.7
 body = body - box(DECK_X - 1, -IX + 1, FS_Y0, FS_Y1, SW_Z0 - 0.5, 40)
 body = body - hull(box(DECK_X - 1, -IX + 1, FS_Y0, FS_Y1, TOP_HI - 2.0, TOP_HI - 1.99),
                    box(DECK_X - 1, -IX + 1, FS_Y0 - 1.6, FS_Y1 + 1.6, TOP_HI + 0.01, TOP_HI + 0.02))

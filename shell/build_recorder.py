@@ -111,9 +111,10 @@ def ramp_lip(x0, x1, y0, y1, z0, z1, face, axis):
         top = box(x0, x1, face - 0.05, face + 0.05, z1 - 0.01, z1)
     return hull(base, top)
 
+# No lip along the screen edge any more: the Cardputer presses straight down onto
+# the LEGO pegs, and these three lips snap over its keyboard-side and end rims.
 lips = (
-    box(-IX - 0.5, -IX + 0.9, -IY + 4, IY - 4, LIP_HI_Z, TOP_HI)                          # deck lip
-    + ramp_lip(IX - 1.0, IX + 0.5, -IY + 4, IY - 4, LIP_LO_Z, TOP_LO, IX + 0.3, "x")         # keyboard lip
+    ramp_lip(IX - 1.0, IX + 0.5, -IY + 4, IY - 4, LIP_LO_Z, TOP_LO, IX + 0.3, "x")           # keyboard lip
     + ramp_lip(-3.0, IX - 3.5, IY - 0.8, IY + 0.5, LIP_LO_Z, TOP_LO, IY + 0.3, "y")          # right end
     + ramp_lip(-3.0, IX - 3.5, -IY - 0.5, -IY + 0.8, LIP_LO_Z, TOP_LO, -IY - 0.3, "y")       # left end
 )
@@ -224,11 +225,11 @@ for item in (
     body = body - item
     body.status()
 for xx in (np.arange(-30.0, -22.0, 2.4) if not HANDLE else np.arange(7.0, 14.0, 2.4)):
-    body = body - box(xx - 0.55, xx + 0.55, -30.0, 30.0, Z0 - 0.01, Z0 + 0.7)
+    body = body - box(xx - 0.55, xx + 0.55, -24.0, 24.0, Z0 - 0.01, Z0 + 0.7)   # clear of the screw holes
 
 # wrist-strap lug on the right end, keyboard-side corner
 lug = rbox(13.0, 26.5, OY - 3.0, OY + 6.0, Z0, Z0 + 7.0, 2.2) - box(16.0, 23.5, OY + 1.2, OY + 3.4, Z0 - 1, Z0 + 10)
-body = body + lug - pocket          # keep the pocket clear
+body = body + (lug - pocket)        # only trim the lug; keep the snap lips
 
 # ---- slot for the back handle ----
 # The handle runs ACROSS the middle of the back. Hold the recorder with your left hand behind it,
@@ -244,6 +245,24 @@ def half_dovetail(y0, y1, x0, mouth, wide, z0, depth):
 if HANDLE:
   body = body - half_dovetail(SLOT_Y0, SLOT_Y1, H_X0 - DT_CLR, DT_MOUTH + 2 * DT_CLR, DT_WIDE + 2 * DT_CLR,
                             Z0 - 0.01, DT_DEPTH + DT_CLR + 0.01)
+
+# ---- hold-down: LEGO pegs + optional M2 screws ----
+# The Cardputer ADV's back has four LEGO-compatible holes (4.9 mm) and two M2 brass
+# inserts along its screen edge (measured from M5Stack's model).
+LEGO_X = -23.0
+LEGO_YS = (-36.0, -20.0, 20.0, 36.0)
+PEG_D = 4.7                              # snug in a 4.9 mm hole; print a little bigger/smaller to tune
+PEG_H = 3.0                              # how far the pegs reach into the holes
+SCREW_YS = (-28.0, 28.0)
+floor_top = Z0 + FLOOR
+for y in LEGO_YS:
+    shaft = m3d.Manifold.cylinder(PEG_H - 0.6, PEG_D / 2, PEG_D / 2, 48).translate([LEGO_X, y, floor_top - 0.01])
+    tip = m3d.Manifold.cylinder(0.6, PEG_D / 2, PEG_D / 2 - 0.6, 48).translate([LEGO_X, y, floor_top + PEG_H - 0.61])
+    body = body + shaft + tip
+for y in SCREW_YS:
+    # M2 countersunk screw from the back into the Cardputer's brass insert (M2 x 5 mm)
+    body = body - m3d.Manifold.cylinder(FLOOR + 2, 1.15, 1.15, 32).translate([LEGO_X, y, Z0 - 1])
+    body = body - m3d.Manifold.cylinder(1.0, 2.05, 1.05, 32).translate([LEGO_X, y, Z0 - 0.01])
 
 shell = body
 

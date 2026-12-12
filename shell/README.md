@@ -32,7 +32,7 @@ Pressing the red key pushes G0. The Cardputer's button springs the key back out.
 
 ## Magnets (pause and insert)
 
-The floor has eight sealed pockets, four along each end, for **6 × 2 mm round magnets**. They pull on the Cardputer's built-in magnets, so it snaps onto the pegs and stays put.
+The floor has six sealed pockets for **6 × 2 mm round magnets**: three in a row along each short end, toward the keyboard side. That's right under the Cardputer's own built-in magnet strips, so it snaps onto the pegs and stays put.
 
 1. **Add a pause in your slicer** at **2.8 mm**: right after the last layer where the round pockets are still open, before the layer that covers them.
    - **PrusaSlicer / OrcaSlicer / Bambu Studio:** in the preview, drag the layer slider to the first layer that closes the pockets (3.0 mm with 0.2 mm layers), then right-click the "+" and choose **Add pause**.

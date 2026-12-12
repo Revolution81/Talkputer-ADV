@@ -274,12 +274,13 @@ for y in SCREW_YS:
     body = body - m3d.Manifold.cylinder(1.0, 2.05, 1.05, 32).translate([LEGO_X, y, Z0 - 0.01])
 
 # ---- sealed magnet pockets (pause-and-insert) ----
-# Four 6x2 mm round magnets along each end, closed over with a thin 0.4 mm skin so they
-# pull strongly on the Cardputer's built-in magnets. Pause the print at MAG_PAUSE_Z.
+# Three 6x2 mm round magnets along each short end, right under the Cardputer's own
+# built-in magnet strips (found by the owner with test magnets: a ~21 mm strip along
+# each end, toward the keyboard side). Closed over with a 0.4 mm skin.
 MAG_D, MAG_H = 6.4, 2.2                  # pocket for a 6 x 2 mm magnet (a little room all round)
 MAG_TOP_SKIN = 0.4
-MAG_XS = (-16.0, -4.0, 8.0, 20.0)
-MAG_Y = 35.0
+MAG_XS = (3.8, 11.0, 18.2)               # covers the internal magnet strip (x ~0.5..21.5)
+MAG_Y = 38.8                             # tight against each end
 MAG_Z1 = Z0 + FLOOR - MAG_TOP_SKIN       # pocket top (= where to pause, measured from the bed)
 MAG_Z0 = MAG_Z1 - MAG_H
 MAG_PAUSE_Z = MAG_Z1 - Z0

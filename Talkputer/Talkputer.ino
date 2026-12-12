@@ -264,20 +264,37 @@ static void bubble(const char* title, const char* sub = "", uint16_t color = C_B
 }
 
 
-// Stamp-S3A RGB LED (WS2812 on G21). Its power is shared with the display
-// backlight, so it works whenever the screen is on. Red = recording.
-static constexpr int LED_PIN = 21;
+// Stamp-S3A RGB LED (WS2812 on G21). Its power comes from the display backlight
+// line, which the screen dims by switching it on and off very fast. Each time the
+// power drops the LED forgets its colour, so at normal brightness it only flashes.
+// While recording: backlight at 100% (steady power) and red is re-sent regularly.
+static constexpr int     LED_PIN = 21;
+static constexpr uint8_t SCREEN_BRIGHTNESS = 110;   // normal screen brightness
+static constexpr uint8_t REC_RED = 255;             // bright red while recording
 static bool ledEnabled = true;
+static bool ledOn = false;
+
+static void ledWrite(uint8_t r) {
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  rgbLedWrite(LED_PIN, r, 0, 0);
+#else
+  neopixelWrite(LED_PIN, r, 0, 0);
+#endif
+}
+
 static void recLed(bool on) {
   if (!ledEnabled) return;
-  static int8_t state = -1;
-  if (state == (int8_t)on) return;
-  state = on;
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-  rgbLedWrite(LED_PIN, on ? 90 : 0, 0, 0);
-#else
-  neopixelWrite(LED_PIN, on ? 90 : 0, 0, 0);
-#endif
+  ledOn = on;
+  M5Cardputer.Display.setBrightness(on ? 255 : SCREEN_BRIGHTNESS);
+  ledWrite(on ? REC_RED : 0);
+}
+
+// Re-send the colour so the LED stays lit even if its power blips
+static void ledRefresh() {
+  static uint32_t last = 0;
+  if (!ledEnabled || !ledOn || millis() - last < 100) return;
+  last = millis();
+  ledWrite(REC_RED);
 }
 
 // UI beeps play on their own channel at a lower level than the voice
@@ -1430,6 +1447,7 @@ static void doRecord() {
     if (recLen + REC_CHUNK > recCap) break;
 
     M5Cardputer.Mic.record(&recBuf[recLen], REC_CHUNK, SR);  // queues a DMA chunk
+    ledRefresh();
     recLen += REC_CHUNK;
 
     // level meter from a chunk that has definitely finished
@@ -1479,7 +1497,7 @@ void setup() {
   // older versions start in portrait. Only rotate if we're actually in portrait.
   if (M5Cardputer.Display.width() < M5Cardputer.Display.height())
     M5Cardputer.Display.setRotation(1);
-  M5Cardputer.Display.setBrightness(110);
+  M5Cardputer.Display.setBrightness(SCREEN_BRIGHTNESS);
 
   // 8-bit canvas keeps more RAM free for audio
   canvas.setColorDepth(8);

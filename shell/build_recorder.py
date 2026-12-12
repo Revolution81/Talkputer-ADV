@@ -23,7 +23,7 @@ CLR = 0.25
 WALL = 2.4
 HANDLE = False                          # optional back finger loop (off: the body is easy to hold as is)
 MAGNETS = True                          # sealed-in 6x2 mm magnets in the floor (pause the print to add them)
-FLOOR = 5.0 if HANDLE else (3.2 if MAGNETS else 2.0)
+FLOOR = 5.0 if HANDLE else (4.0 if MAGNETS else 2.0)
 Z0 = -9.0 - CLR - FLOOR                 # print bed
 IX, IY = 27.0 + CLR, 42.0 + CLR         # pocket half sizes
 OY = IY + WALL
@@ -270,7 +270,7 @@ for y in LEGO_YS:
     tip = m3d.Manifold.cylinder(0.6, PEG_D / 2, PEG_D / 2 - 0.6, 48).translate([LEGO_X, y, floor_top + PEG_H - 0.61])
     body = body + shaft + tip
 for y in SCREW_YS:
-    # M2 countersunk screw from the back into the Cardputer's brass insert (M2 x 6 mm with the thicker floor)
+    # M2 countersunk screw from the back into the Cardputer's brass insert (M2 x 6-8 mm with the 4 mm floor)
     body = body - m3d.Manifold.cylinder(FLOOR + 2, 1.15, 1.15, 32).translate([LEGO_X, y, Z0 - 1])
     body = body - m3d.Manifold.cylinder(1.0, 2.05, 1.05, 32).translate([LEGO_X, y, Z0 - 0.01])
 
@@ -278,8 +278,9 @@ for y in SCREW_YS:
 # Three 6x2 mm round magnets along each short end, right under the Cardputer's own
 # built-in magnet strips (found by the owner with test magnets: a ~21 mm strip along
 # each end, toward the keyboard side). Closed over with a 0.4 mm skin.
-MAG_D, MAG_H = 6.4, 2.2                  # pocket for a 6 x 2 mm magnet (a little room all round)
-MAG_TOP_SKIN = 0.4
+MAG_D, MAG_H = 6.4, 2.4                  # pocket for a 6 x 2 mm magnet (0.4 mm headroom so the nozzle clears it)
+MAG_TOP_SKIN = 0.8                       # 5 layers at 0.16 mm / 4 at 0.2 mm: smooth top over the bridge
+# Heights (0.8 / 3.2 / 4.0 mm from the bed) are multiples of both 0.16 and 0.2 mm layers.
 MAG_XS = (3.8, 11.0, 18.2)               # covers the internal magnet strip (x ~0.5..21.5)
 MAG_Y = 38.8                             # tight against each end
 MAG_Z1 = Z0 + FLOOR - MAG_TOP_SKIN       # pocket top (= where to pause, measured from the bed)

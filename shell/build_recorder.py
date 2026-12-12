@@ -236,8 +236,9 @@ for item in (
 for xx in (np.arange(-30.0, -22.0, 2.4) if not HANDLE else np.arange(7.0, 14.0, 2.4)):
     body = body - box(xx - 0.55, xx + 0.55, -24.0, 24.0, Z0 - 0.01, Z0 + 0.7)   # clear of the screw holes
 
-# wrist-strap lug on the right end, keyboard-side corner
-lug = rbox(13.0, 26.5, OY - 3.0, OY + 6.0, Z0, Z0 + 7.0, 2.2) - box(16.0, 23.5, OY + 1.2, OY + 3.4, Z0 - 1, Z0 + 10)
+# wrist-strap lug
+# on the LEFT end (y < 0), keyboard-side corner: out of the way when it's held in the right hand
+lug = rbox(13.0, 26.5, -OY - 6.0, -OY + 3.0, Z0, Z0 + 7.0, 2.2) - box(16.0, 23.5, -OY - 3.4, -OY - 1.2, Z0 - 1, Z0 + 10)
 body = body + (lug - pocket)        # only trim the lug; keep the snap lips
 
 # ---- slot for the back handle ----

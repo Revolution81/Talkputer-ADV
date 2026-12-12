@@ -51,7 +51,7 @@ The pockets are 6.4 mm across and 2.2 mm deep. Change `MAG_XS`, `MAG_Y` or `MAGN
 - **Power switch:** a wide finger slot in the top deck (about 16 mm, open from the front with rounded edges) lets you reach in with a fingertip and flick the switch.
 - **Also covered:** the expansion (EXT) header on the back edge.
 
-**Extras:** a wrist-strap loop on the bottom-right corner, tape reels engraved on the back, and TALKPUTER and REC engraved on the top strip.
+**Extras:** a wrist-strap loop on the bottom-left corner (out of the way when you hold it in your right hand), tape reels engraved on the back, and TALKPUTER and REC engraved on the top strip.
 
 ## Adjusting
 

@@ -35,8 +35,9 @@ Pressing the red key pushes G0. The Cardputer's button springs the key back out.
 - **Screen and keyboard:** fully open.
 - **Right end:** USB-C and the speaker.
 - **Left end:** the side port openings.
-- **Through the top deck:** the microSD slot (under the dark keys), and a notch over the power switch so you can slide it with a fingertip.
-- **Covered:** only the expansion (EXT) header on the back edge.
+- **Through the top deck:** the microSD slot (under the dark keys).
+- **Covered:** the power switch sits behind the top deck, with a small pocket so the shell never rubs it. Take the Cardputer out to switch it off, or let it sleep.
+- **Also covered:** the expansion (EXT) header on the back edge.
 
 **Extras:** a wrist-strap loop on the bottom-right corner, tape reels engraved on the back, and TALKPUTER and REC engraved on the top strip.
 

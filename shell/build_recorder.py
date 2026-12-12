@@ -127,10 +127,11 @@ body = body - box(-20.5, -12.5, IY - 1, OY + 1, -6.8, -0.8)
 # left end: Grove / side opening and the small slot next to it
 body = body - box(-25.8, -12.2, -OY - 1, -IY + 1, -1.0, 6.0)
 body = body - box(-10.8, -5.2, -OY - 1, -IY + 1, -0.8, 2.3)
-# top edge (through the deck): microSD slot, power-switch notch
+# top edge (through the deck): microSD slot; relief pocket over the power switch
 body = body - box(DECK_X - 1, -IX + 1, -18.3, -3.7, -1.0, 2.0)
-# notch open from the face down to the switch, so a fingertip can slide it
-body = body - box(DECK_X - 1, -IX + 1, SW_Y0 - 1.0, SW_Y1 + 1.0, SW_Z0 - 0.5, 40)
+# deck stays solid over the power switch; a shallow relief pocket in its inner wall
+# gives the switch ~0.5 mm of clearance all round so nothing rubs it
+body = body - box(-IX - 1.2, -IX + 0.5, SW_Y0 - 0.5, SW_Y1 + 0.5, SW_Z0 - 0.5, SW_Z1 + 0.5)
 
 # ======================================================================
 # REC PLUNGER (pushes the side button)

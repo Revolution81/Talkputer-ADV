@@ -875,10 +875,13 @@ static Keys pollKeys() {
     if (c == '`' || c == '~') k.esc = true;          // the esc key
     else if (c != ' ' && k.n < 8) k.ch[k.n++] = c;
   }
+  // The del key reports "backspace" on its own and "del" with fn: accept both.
+  bool delNow = ks.del || ks.backspace;
+  if (ks.esc) k.esc = true;                          // fn + esc key
   k.enter = ks.enter && !pe;
-  k.del   = ks.del && !pd;
+  k.del   = delNow && !pd;
   k.space = ks.space && !ps;
-  prev = ks.word; pe = ks.enter; pd = ks.del; ps = ks.space;
+  prev = ks.word; pe = ks.enter; pd = delNow; ps = ks.space;
   return k;
 }
 

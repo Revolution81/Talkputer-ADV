@@ -1472,7 +1472,10 @@ void setup() {
 
   auto cfg = M5.config();
   M5Cardputer.begin(cfg, true);
-  M5Cardputer.Display.setRotation(1);
+  // Newer M5GFX already sets the Cardputer screen up as a 240x135 landscape panel;
+  // older versions start in portrait. Only rotate if we're actually in portrait.
+  if (M5Cardputer.Display.width() < M5Cardputer.Display.height())
+    M5Cardputer.Display.setRotation(1);
   M5Cardputer.Display.setBrightness(110);
 
   // 8-bit canvas keeps more RAM free for audio

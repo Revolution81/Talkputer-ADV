@@ -4,7 +4,7 @@ An original chunky 80s cassette-recorder design.
 
 The Cardputer lies face-up in a rounded two-tier body. Along the top edge is a
 deck with piano-style keys; the red REC key is a real plunger that pushes the
-Cardputer's top-left side button (G0).
+Cardputer's top-right side button (G0).
 
 Device coordinates (M5Stack Cardputer-Adv.stl, assembled):
   x: -27 screen/top edge .. +27 keyboard edge
@@ -34,8 +34,11 @@ TIER_X = -4.5                           # where the face steps down
 R_BODY = 3.2
 
 # ---------------- side button (measured from the model) ----------------
-BTN_Y, BTN_Z = -27.0, 5.1
-BTN_FACE_X = -26.25
+# G0 is on the top edge, top-RIGHT, next to the Stamp module (measured from the model)
+BTN_Y, BTN_Z = 21.1, 4.0              # centre of the key's raised middle
+BTN_FACE_X = -26.5                       # that middle sits 0.5 mm into the edge
+# power switch: oval opening on the top edge, slides sideways
+SW_Y0, SW_Y1, SW_Z0, SW_Z1 = 5.25, 12.25, 1.25, 6.25
 
 # ---------------- helpers ----------------
 def box(x0, x1, y0, y1, z0, z1):
@@ -123,22 +126,22 @@ body = body - box(-20.5, -12.5, IY - 1, OY + 1, -6.8, -0.8)
 # left end: Grove / side opening and the small slot next to it
 body = body - box(-25.8, -12.2, -OY - 1, -IY + 1, -1.0, 6.0)
 body = body - box(-10.8, -5.2, -OY - 1, -IY + 1, -0.8, 2.3)
-# top edge (through the deck): microSD slot, IR window, reset pin-hole
+# top edge (through the deck): microSD slot, power-switch notch
 body = body - box(DECK_X - 1, -IX + 1, -18.3, -3.7, -1.0, 2.0)
-body = body - cyl_x(2.7, DECK_X - 1, -IX + 1, 11.5, 3.8)
-body = body - cyl_x(1.5, DECK_X - 1, -IX + 1, 21.5, 2.6)
+# notch open from the face down to the switch, so a fingertip can slide it
+body = body - box(DECK_X - 1, -IX + 1, SW_Y0 - 1.0, SW_Y1 + 1.0, SW_Z0 - 0.5, 40)
 
 # ======================================================================
 # REC PLUNGER (pushes the side button)
 # ======================================================================
-PW = 3.6                                 # plunger width (y) - fits the 4.5 mm button
+PW = 3.0                                 # plunger width (y) - lands on the key's flat middle
 STEM_H = 4.6
 FL_H = 7.6
-TIP_H = 3.4
+TIP_H = 2.4                              # presses only the key's flat middle (z 2.8..5.2)
 TIP_FRONT = -IX - 0.05                   # flush with the pocket wall at rest
 TIP_LEN = 2.0
 FL_T = 1.5
-TRAVEL = 1.5                             # 1.1 mm to reach the button + 0.4 mm press
+TRAVEL = 1.1                             # ~0.7 mm to reach the key + ~0.4 mm press
 STEP_X = TIP_FRONT - TIP_LEN - FL_T      # flange rests against this step
 CAP_GAP = TRAVEL
 CAP_X1 = DECK_X - CAP_GAP                # inner face of the red key at rest
@@ -161,7 +164,7 @@ plunger = yslab(TIP_FRONT - TIP_LEN, TIP_FRONT, TIP_H) + yslab(STEP_X, STEP_X + 
 # ======================================================================
 KEY_Z0, KEY_Z1 = 2.6, 10.6
 # red REC key (separate, red)
-REC_Y0, REC_Y1 = BTN_Y - 5.2, BTN_Y + 5.2
+REC_Y0, REC_Y1 = BTN_Y - 4.7, BTN_Y + 4.7
 rec = rbox(CAP_X1 - CAP_T, CAP_X1, REC_Y0, REC_Y1, BTN_Z - 6.2, BTN_Z + 6.2, 1.2)
 rec = rec - box(STEM_END - 0.2, CAP_X1 + 1, BTN_Y - PW / 2 - 0.12, BTN_Y + PW / 2 + 0.12,
                 BTN_Z - STEM_H / 2 - 0.12, BTN_Z + STEM_H / 2 + 0.12)
@@ -170,12 +173,12 @@ ring = m3d.CrossSection.circle(2.6, 48) - m3d.CrossSection.circle(1.6, 48)
 rec = rec - m3d.Manifold.extrude(ring, 0.6).rotate([0, -90, 0]).translate([CAP_X1 - CAP_T + 0.59, BTN_Y, BTN_Z])
 
 # piano-key bar: 3 dark keys sitting in a shallow pocket in the deck
-PLATE_Y0, PLATE_Y1 = -19.6, 9.6
+PLATE_Y0, PLATE_Y1 = -29.6, -0.6
 PLATE_Z0, PLATE_Z1 = 2.5, 11.0
 PLATE_T = 1.2
 body = body - box(DECK_X - 0.01, DECK_X + PLATE_T, PLATE_Y0, PLATE_Y1, PLATE_Z0, PLATE_Z1)
 keybar = box(DECK_X + 0.0, DECK_X + PLATE_T - 0.05, PLATE_Y0 + 0.15, PLATE_Y1 - 0.15, PLATE_Z0 + 0.15, PLATE_Z1 - 0.15)
-key_ys = [(-19.0, -10.4), (-9.4, -0.8), (0.2, 9.0)]
+key_ys = [(-29.0, -20.4), (-19.4, -10.8), (-9.8, -1.2)]
 KEY_OUT = DECK_X - 4.4
 symbols = [
     m3d.CrossSection.square([2.6, 2.6], center=True),                                   # stop
@@ -196,12 +199,12 @@ for (y0, y1), sym in zip(key_ys, symbols):
 # ======================================================================
 # wordmark on the deck's front strip, small REC label over the red key, grille on the right
 deck_cx = (DECK_X + (-IX)) / 2
-body = body - engrave_top(text_cs("TALKPUTER", 4.6, style="italic"), deck_cx, -1.0, TOP_HI, 0.6)
+body = body - engrave_top(text_cs("TALKPUTER", 4.6, style="italic"), deck_cx, -13.0, TOP_HI, 0.6)
 body = body - engrave_top(text_cs("REC", 2.6), deck_cx, BTN_Y, TOP_HI, 0.5)
 rdot = m3d.Manifold.extrude(m3d.CrossSection.circle(0.9, 24), 0.62).translate([deck_cx, BTN_Y - 5.0, TOP_HI - 0.6])
 body = body - rdot
 for i, xx in enumerate(np.linspace(DECK_X + 3.3, -IX - 2.3, 5)):
-    body = body - box(xx - 0.55, xx + 0.55, 17.0, 39.0, TOP_HI - 0.8, TOP_HI + 1)
+    body = body - box(xx - 0.55, xx + 0.55, 28.0, 40.0, TOP_HI - 0.8, TOP_HI + 1)
 
 # back: two tape reels, a label panel and grille ribs
 def reel(cx, cy):

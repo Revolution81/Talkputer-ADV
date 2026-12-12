@@ -1,10 +1,10 @@
 # Talkputer field recorder shell for Cardputer ADV
 
-A chunky 80s-style cassette-recorder shell for the Cardputer ADV. The Cardputer snaps into a rounded silver body. Along the top edge is a deck of piano-style keys, and the **red REC key is a real button**: it pushes a plunger straight into the Cardputer's top-left side button (G0). Hold it facing out in your **left hand**, with your fingers wrapped around the body. Your index finger rests on the red key at the top-left.
+A chunky 80s-style cassette-recorder shell for the Cardputer ADV. The Cardputer snaps into a rounded silver body. Along the top edge is a deck of piano-style keys, and the **red REC key is a real button**: it pushes a plunger straight into the Cardputer's top-right side button (G0), next to the Stamp module. Hold it facing out in your **left hand**, with your fingers wrapped around the body. Your index finger rests on the red key at the top-right.
 
 The shell was designed around M5Stack's published 3D model of the Cardputer ADV and checked against it:
 - Nothing collides with the device.
-- At rest, the plunger sits 1.1 mm from the button. A full press of the red key travels 1.5 mm, which presses the button about 0.4 mm and no further.
+- The plunger's tip lands on the flat middle of G0's key. A full press of the red key travels 1.1 mm: about 0.7 mm to reach the key, then a 0.4 mm press, and no further.
 
 ## Parts
 
@@ -19,7 +19,7 @@ The shell was designed around M5Stack's published 3D model of the Cardputer ADV 
 
 ## Assembly
 
-1. **Plunger first.** From inside the empty shell, push the plunger's long end out through the small square hole at the top-left of the deck. Its wide flange stays on the inside.
+1. **Plunger first.** From inside the empty shell, push the plunger's long end out through the small square hole at the top-right of the deck. Its wide flange stays on the inside.
 2. **Red key.** Press the red key onto the plunger end sticking out of the deck. Use a tiny drop of glue if it's loose. Don't glue the plunger to the shell.
 3. **Key bar.** Glue the dark key bar into the shallow pocket next to the red key.
 4. **Cardputer.** Tilt it and slide the **screen edge** in under the lip along the key deck, then press the keyboard side down until it clicks under the lips.
@@ -30,9 +30,9 @@ Pressing the red key pushes G0. The Cardputer's button springs the key back out.
 ## What stays open
 
 - **Screen and keyboard:** fully open.
-- **Right end:** USB-C, the speaker and the power switch.
+- **Right end:** USB-C and the speaker.
 - **Left end:** the side port openings.
-- **Through the top deck:** the microSD slot (under the dark keys), a round window for the IR LED, and a pin hole for the reset button.
+- **Through the top deck:** the microSD slot (under the dark keys), and a notch over the power switch so you can slide it with a fingertip.
 - **Covered:** only the expansion (EXT) header on the back edge.
 
 **Extras:** a wrist-strap loop on the bottom-right corner, tape reels engraved on the back, and TALKPUTER and REC engraved on the top strip.

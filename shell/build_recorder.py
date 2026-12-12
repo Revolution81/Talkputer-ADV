@@ -118,7 +118,10 @@ lips = (
     + ramp_lip(-3.0, IX - 3.5, IY - 0.8, IY + 0.5, LIP_LO_Z, TOP_LO, IY + 0.3, "y")          # right end
     + ramp_lip(-3.0, IX - 3.5, -IY - 0.5, -IY + 0.8, LIP_LO_Z, TOP_LO, -IY - 0.3, "y")       # left end
 )
-body = body + (lips ^ rbox(DECK_X, OX_KB, -OY, OY, Z0, TOP_HI, R_BODY))
+SNAP_LIPS = False                        # off: the lips held so tightly the Cardputer was hard to remove.
+                                         # It now sits on the LEGO pegs; the M2 screws lock it in.
+if SNAP_LIPS:
+    body = body + (lips ^ rbox(DECK_X, OX_KB, -OY, OY, Z0, TOP_HI, R_BODY))
 
 # ---- port windows ----
 # right end: speaker grille + USB-C (one tall window), power switch below

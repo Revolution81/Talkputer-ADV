@@ -22,9 +22,9 @@ The shell was designed around M5Stack's published 3D model of the Cardputer ADV 
 1. **Plunger first.** From inside the empty shell, push the plunger's long end out through the small square hole at the top-right of the deck. Its wide flange stays on the inside.
 2. **Red key.** Press the red key onto the plunger end sticking out of the deck. Use a tiny drop of glue if it's loose. Don't glue the plunger to the shell.
 3. **Key bar.** Glue the dark key bar into the shallow pocket next to the red key.
-4. **Cardputer.** Line up the four LEGO holes on the back of the Cardputer (along its screen edge) with the four pegs in the shell. Press it straight down until the lips on the keyboard side and ends click over its edges.
-5. **Optional screws.** For a hold that never comes loose, put two **M2 × 5 mm countersunk screws** through the holes in the back of the shell into the Cardputer's brass inserts. Don't overtighten them.
-6. **To remove it:** take out the screws if you used them. Then pull the long keyboard-side wall outward a little and lift the keyboard edge first. The pegs slide out of their holes.
+4. **Cardputer.** Line up the four LEGO holes on the back of the Cardputer (along its screen edge) with the four pegs in the shell, and set it down onto them. There are no snap lips, so it drops straight in.
+5. **Screws (recommended).** To lock it in, put two **M2 × 5 mm countersunk screws** through the holes in the back of the shell into the Cardputer's brass inserts. Snug them up, but don't overtighten.
+6. **To remove it:** undo the two screws and lift the Cardputer out. No force needed.
 
 Pressing the red key pushes G0. The Cardputer's button springs the key back out.
 

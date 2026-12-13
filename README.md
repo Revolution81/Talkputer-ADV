@@ -120,7 +120,13 @@ Everything else shows on the cassette itself: the effect name on the label, the 
 
 ## 3D-printed shell
 
-The `shell/` folder has a printable 80s cassette-recorder shell for the Cardputer ADV. Its red REC key presses the Cardputer's G0 button. The folder holds the STL files, a build script and print and assembly notes.
+The `shell/` folder has a printable 80s cassette-recorder shell for the Cardputer ADV, tested on a real device:
+- The **red REC key** is a real button: a plunger presses G0, and the shell stops it so G0 is never pushed too far.
+- The Cardputer sits on **LEGO pegs** and is held by six **6 × 2 mm magnets** sealed in the floor (pause the print at 3.2 mm to drop them in). No screws, no snap lips.
+- There's a finger slot for the power switch, an opening for the microSD slot, and a wrist-strap loop.
+- Four parts, no supports: the body, red key, plunger and key bar.
+
+The folder holds the STL files, the build script, and [print and assembly notes](shell/README.md).
 
 ![Shell preview](shell/previews/rec_hero.png)
 

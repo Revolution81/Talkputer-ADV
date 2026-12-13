@@ -838,7 +838,7 @@ static void drawUI() {
   // ---- footer: scrolling help + volume ----
   canvas.fillRect(0, 119, 240, 16, C_BLACK);
   static const char* HELP =
-    "HOLD ENTER OR G0 TO RECORD  *  SPACE PLAYS  *  1-0 PICK A VOICE  *  , / BROWSE  *  S SAVE  *  O OPEN  *  E EFFECT MAKER  *  - = SPEED  *  ; . VOLUME  *  L LOOP  *  ";
+    "HOLD ENTER OR G0 TO RECORD  *  SPACE PLAYS  *  1-0 PICK A VOICE  *  , / BROWSE  *  S SAVE  *  SHIFT+S SAVE WITH EFFECT  *  O OPEN  *  E EFFECT MAKER  *  - = SPEED  *  ; . VOLUME  *  L LOOP  *  ";
   canvas.setTextDatum(middle_left);
   canvas.setTextColor(C_BODY_HI);
   int hw = canvas.textWidth(HELP);
@@ -932,25 +932,43 @@ static void sdInit() {
 }
 
 // ---- save the current take as /Talkputer/TAKE_001.wav, TAKE_002.wav, ... ----
-static void saveTake() {
+static void wavHeader(uint8_t* h, uint32_t bytes) {
+  memcpy(h, "RIFF", 4); put32(h + 4, 36 + bytes); memcpy(h + 8, "WAVEfmt ", 8);
+  put32(h + 16, 16); put16(h + 20, 1); put16(h + 22, 1); put32(h + 24, SR);
+  put32(h + 28, SR * 2); put16(h + 32, 2); put16(h + 34, 16);
+  memcpy(h + 36, "data", 4); put32(h + 40, bytes);
+}
+
+// S saves the clean take (so any effect can be used on it later).
+// Shift+S saves it with the current effect and speed baked in, exactly as it plays.
+static void saveTake(bool withFx) {
   if (!sdOK)       { bubble("NO SD CARD", "insert one and restart", C_RED); return; }
   if (recLen == 0) { bubble("NOTHING TO SAVE", "record something first", C_RED); return; }
   stopPlayback();
+  char tag[16] = "";
+  if (withFx) {                                  // effect name, safe for a filename
+    const char* nm = fxName(curFx);
+    size_t j = 0;
+    tag[j++] = '_';
+    for (size_t i = 0; nm[i] && j < sizeof(tag) - 1; i++) {
+      char c = nm[i];
+      if (c >= 'a' && c <= 'z') c -= 32;
+      tag[j++] = ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) ? c : '-';
+    }
+    tag[j] = 0;
+  }
   char path[48];
   int n = 1;
   for (; n < 1000; n++) {
-    snprintf(path, sizeof(path), "%s/TAKE_%03d.wav", TAPE_DIR, n);
+    snprintf(path, sizeof(path), "%s/TAKE_%03d%s.wav", TAPE_DIR, n, tag);
     if (!SD.exists(path)) break;
   }
   File f = SD.open(path, FILE_WRITE);
   bool ok = (bool)f;
-  if (ok) {
+  if (ok && !withFx) {
     uint8_t h[44];
     uint32_t bytes = recLen * 2;
-    memcpy(h, "RIFF", 4); put32(h + 4, 36 + bytes); memcpy(h + 8, "WAVEfmt ", 8);
-    put32(h + 16, 16); put16(h + 20, 1); put16(h + 22, 1); put32(h + 24, SR);
-    put32(h + 28, SR * 2); put16(h + 32, 2); put16(h + 34, 16);
-    memcpy(h + 36, "data", 4); put32(h + 40, bytes);
+    wavHeader(h, bytes);
     ok = f.write(h, 44) == 44;
     const uint8_t* p = (const uint8_t*)recBuf;
     for (uint32_t left = bytes; ok && left; ) {
@@ -958,8 +976,33 @@ static void saveTake() {
       ok = f.write(p, chunk) == chunk;
       p += chunk; left -= chunk;
     }
-    f.close();
+  } else if (ok) {
+    // Render through the same engine and limiter as playback, then fix up the sizes.
+    uint8_t h[44];
+    wavHeader(h, 0);
+    ok = f.write(h, 44) == 44;
+    static int16_t chunk[1024];
+    uint32_t total = 0;
+    const uint32_t maxSamples = SR * 60;         // safety cap: 1 minute
+    resetPlayer();
+    bool more = true;
+    while (ok && more) {
+      size_t m = 0;
+      while (m < 1024) {
+        float s;
+        if (total + m >= maxSamples || !genSample(s)) { more = false; break; }
+        chunk[m++] = (int16_t)(32000.0f * tanhf(s * (OUT_GAIN / 32767.0f)));
+      }
+      if (m) ok = f.write((const uint8_t*)chunk, m * 2) == m * 2;
+      total += m;
+    }
+    P.active = false;
+    if (ok) {
+      wavHeader(h, total * 2);
+      ok = f.seek(0) && f.write(h, 44) == 44;
+    }
   }
+  if (f) f.close();
   if (ok) bubble("SAVED!", baseName(path), rgb(20, 130, 50), 2000);
   else    bubble("SAVE FAILED", "is the card full?", C_RED);
 }
@@ -1602,7 +1645,8 @@ void loop() {
       else if (c == 'l' || c == 'L') {
         loopOn = !loopOn;
       }
-      else if (c == 's' || c == 'S') saveTake();
+      else if (c == 's') saveTake(false);
+      else if (c == 'S') saveTake(true);       // Shift+S: save with the effect
       else if (c == 'o' || c == 'O') {
         stopPlayback();
         scanTapes();

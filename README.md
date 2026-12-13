@@ -18,12 +18,14 @@ Hold a key, say something, play it back slowed down, sped up, robotic, backwards
 | **;** and **.** (up / down arrows) | Volume |
 | **L** | Loop on / off |
 | **S** | Save the take to the SD card |
+| **Shift+S** | Save it with the current effect and speed baked in |
 | **O** | Open a saved tape |
 | **E** | Effect Maker: mix your own voice |
 
 ## Saving and loading tapes
 
 - **Save:** press **S**. The take is saved to the SD card as `Talkputer/TAKE_001.wav`, `TAKE_002.wav` and so on. These are normal .wav files you can play on a computer.
+- **Save with effect:** hold **Shift** (the **Aa** key) and press **S**. The take is saved exactly as it sounds with the current effect and speed, as a separate file such as `TAKE_001_MONSTER.wav`. Plain **S** keeps the clean voice, so you can still try any effect on it later.
 - **Open:** press **O** for the tape list.
   - Move up and down with **;** and **.**, and press **Enter** to load a tape.
   - Press **DEL** twice to delete one, and **esc** (the ` key) to go back.

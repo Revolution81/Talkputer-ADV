@@ -47,7 +47,7 @@ The pockets are 6.4 mm across and 2.4 mm deep. Change `MAG_XS`, `MAG_Y` or `MAGN
 - **Right end:** USB-C and the speaker.
 - **Left end:** the side port openings.
 - **Through the top deck:** the microSD slot (under the dark keys).
-- **Power switch:** a wide finger slot in the top deck (about 16 mm, open from the front with rounded edges) lets you reach in with a fingertip and flick the switch.
+- **Power switch:** a wide finger slot in the top deck (about 15 mm, open from the front with rounded edges) lets you reach in with a fingertip and flick the switch.
 - **Also covered:** the expansion (EXT) header on the back edge.
 
 **Extras:** a wrist-strap loop on the bottom-left corner (out of the way when you hold it in your right hand), tape reels engraved on the back, and TALKPUTER and REC engraved on the top strip.

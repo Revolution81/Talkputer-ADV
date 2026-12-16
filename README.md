@@ -138,3 +138,7 @@ The folder holds the STL files, the build script, and [print and assembly notes]
 - It also runs on the original Cardputer.
 
 ![All screens](docs/screens_all.png)
+
+## License
+
+MIT. See [LICENSE](LICENSE). The 3D-printed shell files are covered by the same license.

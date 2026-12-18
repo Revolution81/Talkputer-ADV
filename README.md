@@ -103,11 +103,12 @@ Everything else shows on the cassette itself: the effect name on the label, the 
 
 ## Install
 
+**M5Burner and WebBurner require Talkputer-Cardputer-ADV-merged.bin at 0x0.** The smaller app-only file will not boot at that address. To recover, hold G0 while connecting USB and reflash the merged image.
+
 ### Option A: M5Launcher (from the SD card)
 1. **Get the firmware file** `Talkputer-Cardputer-ADV.bin`, either way:
    - **Build it yourself:** install PlatformIO (the VS Code extension is easiest), open this folder and run `pio run`. The file appears in `dist/`.
    - **Download it:** every push to `main` builds the firmware automatically and publishes it on this repository's **Releases** page, under **Talkputer firmware (latest build)**.
-   - **Build it yourself:** see above.
 2. **Copy it to the SD card.** Use a FAT32-formatted SDHC card, 32 GB or smaller.
 3. **Install it.** Put the card in the Cardputer and start M5Launcher. Choose **SD**, pick `Talkputer-Cardputer-ADV.bin` and choose **Install**.
 4. **Next time:** after installing, Talkputer starts whenever you turn the Cardputer on, unless you press a key to stay in Launcher.

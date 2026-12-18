@@ -324,10 +324,12 @@ static void audioToSpeaker() {
 // ----------------------------------------------------------------------------
 // Playback engine (streams effect-processed audio in small chunks)
 // ----------------------------------------------------------------------------
-static void resetPlayer() {
+static uint32_t playbackSeed = 0;  // Shift+S reuses the last pass for stutter and hiss
+static void resetPlayer(bool exporting) {
   memset(&P, 0, sizeof(P));
   P.active = true;
-  P.rng = esp_random() | 1;
+  if (!exporting || !playbackSeed) playbackSeed = esp_random() | 1;
+  P.rng = playbackSeed;
   P.pos = fxReverse(curFx) ? (float)(recLen - 2) : 0.0f;
   P.pre = (curFx == FX_WALKIE) ? (uint32_t)(0.16f * SR) : 0;
   P.tail = (uint32_t)(fxTail(curFx) * SR);
@@ -339,7 +341,7 @@ static void startPlayback(int fx) {
   if (recLen < SR / 10) { bubble("NO TAPE YET!", "hold ENTER to record", C_RED); return; }
   audioToSpeaker();
   M5Cardputer.Speaker.stop(0);
-  resetPlayer();
+  resetPlayer(false);
   mode = MODE_PLAY;
 }
 
@@ -468,7 +470,7 @@ static void pumpPlayback() {
     while (n < OUT_CHUNK) {
       float s;
       if (!genSample(s)) {
-        if (loopOn) { resetPlayer(); continue; }
+        if (loopOn) { resetPlayer(false); continue; }
         P.active = false;
         break;
       }
@@ -939,6 +941,14 @@ static void wavHeader(uint8_t* h, uint32_t bytes) {
   memcpy(h + 36, "data", 4); put32(h + 40, bytes);
 }
 
+// Check the final length after closing (buffered writes can fail on flush).
+static bool storedBytes(const char* path, size_t bytes) {
+  File check = SD.open(path, FILE_READ);
+  bool ok = check && check.size() == bytes;
+  if (check) check.close();
+  return ok;
+}
+
 // S saves the clean take (so any effect can be used on it later).
 // Shift+S saves it with the current effect and speed baked in, exactly as it plays.
 static void saveTake(bool withFx) {
@@ -963,8 +973,13 @@ static void saveTake(bool withFx) {
     snprintf(path, sizeof(path), "%s/TAKE_%03d%s.wav", TAPE_DIR, n, tag);
     if (!SD.exists(path)) break;
   }
-  File f = SD.open(path, FILE_WRITE);
+  if (n == 1000) { bubble("NO FREE NUMBER", "move some takes off SD", C_RED); return; }
+  char tmp[56];
+  snprintf(tmp, sizeof(tmp), "%s.part", path);
+  if (SD.exists(tmp)) { bubble("SAVE FAILED", "check .part file on SD", C_RED); return; }
+  File f = SD.open(tmp, FILE_WRITE);
   bool ok = (bool)f;
+  size_t expected = 44 + recLen * 2;
   if (ok && !withFx) {
     uint8_t h[44];
     uint32_t bytes = recLen * 2;
@@ -984,7 +999,7 @@ static void saveTake(bool withFx) {
     static int16_t chunk[1024];
     uint32_t total = 0;
     const uint32_t maxSamples = SR * 60;         // safety cap: 1 minute
-    resetPlayer();
+    resetPlayer(true);
     bool more = true;
     while (ok && more) {
       size_t m = 0;
@@ -998,11 +1013,14 @@ static void saveTake(bool withFx) {
     }
     P.active = false;
     if (ok) {
+      expected = 44 + total * 2;
       wavHeader(h, total * 2);
       ok = f.seek(0) && f.write(h, 44) == 44;
     }
   }
   if (f) f.close();
+  ok = ok && storedBytes(tmp, expected) && !SD.exists(path) && SD.rename(tmp, path);
+  if (!ok) SD.remove(tmp);
   if (ok) bubble("SAVED!", baseName(path), rgb(20, 130, 50), 2000);
   else    bubble("SAVE FAILED", "is the card full?", C_RED);
 }
@@ -1020,18 +1038,25 @@ static bool loadWav(const char* path, char* msg, size_t msgLen) {
     uint8_t c[8];
     if (f.read(c, 8) != 8) break;
     uint32_t len = get32(c + 4);
+    if (f.position() > f.size() || len > f.size() - f.position()) break;
     if (!memcmp(c, "fmt ", 4) && len >= 16) {
-      f.read(h, 16);
+      if (f.read(h, 16) != 16) break;
       fmt = get16(h); ch = get16(h + 2); rate = get32(h + 4); bits = get16(h + 14);
-      if (len > 16) f.seek(f.position() + len - 16 + (len & 1));
+      len -= 16;
     } else if (!memcmp(c, "data", 4)) {
       dataLen = len; haveData = true; break;
-    } else {
-      f.seek(f.position() + len + (len & 1));
     }
+    if (len && (len + (uint64_t)(len & 1) > f.size() - f.position() ||
+                !f.seek(f.position() + len + (len & 1)))) break;
   }
   if (!haveData || fmt != 1 || (bits != 8 && bits != 16) || ch < 1 || ch > 2 || rate < 4000 || rate > 48000) {
     f.close(); snprintf(msg, msgLen, "needs 8/16-bit PCM wav"); return false;
+  }
+  const int frameBytes = ch * bits / 8;
+  const uint64_t frames = dataLen / frameBytes;
+  const uint64_t samples = (frames * SR + rate - 1) / rate;
+  if (dataLen % frameBytes || samples <= SR / 10 || recCap <= SR / 10) {
+    f.close(); snprintf(msg, msgLen, "short or incomplete tape"); return false;
   }
   stopPlayback();
 
@@ -1039,15 +1064,16 @@ static bool loadWav(const char* path, char* msg, size_t msgLen) {
   static uint8_t ibuf[1024];
   size_t ilen = 0, ipos = 0;
   uint32_t left = dataLen;
-  const int frameBytes = ch * bits / 8;
   auto nextFrame = [&](float& v) -> bool {
     if (left < (uint32_t)frameBytes) return false;
     if (ipos + frameBytes > ilen) {
       size_t keep = ilen - ipos;
       memmove(ibuf, ibuf + ipos, keep);
       size_t want = sizeof(ibuf) - keep;
-      if (want > left) want = left;
-      ilen = keep + f.read(ibuf + keep, want);
+      if (want > left - keep) want = left - keep;
+      size_t got = f.read(ibuf + keep, want);
+      if (got != want) return false;
+      ilen = keep + got;
       ipos = 0;
       if (ilen < (size_t)frameBytes) return false;
     }
@@ -1062,24 +1088,29 @@ static bool loadWav(const char* path, char* msg, size_t msgLen) {
   };
 
   // resample to SR with linear interpolation
-  const float step = (float)rate / SR;
-  float pos = 0, s0 = 0, s1 = 0;
-  long have = -1;                                    // index of s1
+  // Exact integer phase avoids accumulating drift on 44.1 kHz input.
+  const size_t count = samples > recCap ? recCap : (size_t)samples;
+  uint32_t phase = 0, index = 0, loaded = 0;
+  float s0 = 0, s1 = 0;
   size_t o = 0;
-  bool more = true;
-  while (o < recCap) {
-    long need = (long)pos + 1;
-    while (have < need && (more = nextFrame((s0 = s1, s1)))) have++;
-    if (!more) {
-      if (have >= 0 && pos <= (float)have) recBuf[o++] = (int16_t)s1;   // the very last frame
-      break;
+  while (o < count) {
+    while (loaded < index + 2 && loaded < frames) {
+      s0 = s1;
+      if (!nextFrame(s1)) {
+        f.close();
+        if (o) recLen = 0; // never play a mix of new and old samples
+        snprintf(msg, msgLen, "SD read failed"); return false;
+      }
+      loaded++;
     }
-    float fr = pos - (long)pos;
-    float v = s0 + (s1 - s0) * fr;
+    if (index + 1 >= frames) s0 = s1;
+    float v = s0 + (s1 - s0) * ((float)phase / SR);
     recBuf[o++] = (int16_t)fminf(fmaxf(v, -32768.0f), 32767.0f);
-    pos += step;
+    phase += rate;
+    index += phase / SR;
+    phase %= SR;
   }
-  bool cut = more && left > 0;
+  bool cut = samples > recCap;
   f.close();
   recLen = o;
   snprintf(msg, msgLen, cut ? "first %.1f sec (tape full)" : "%.1f sec - SPACE to play", (float)recLen / SR);
@@ -1146,6 +1177,7 @@ static void loadCustomEffects() {
         char* eq = strchr(line, '=');
         if (!eq) continue;
         *eq = 0; float v = strtof(eq + 1, nullptr);
+        if (!isfinite(v)) continue;
         if      (!strcmp(line, "rate"))    c.rate = clampf(v, 0.4f, 2.0f);
         else if (!strcmp(line, "echo"))    c.echo = clampf(v, 0, 1);
         else if (!strcmp(line, "robot"))   c.robot = clampf(v, 0, 1);
@@ -1165,16 +1197,29 @@ static bool writeCustomEffect(const CustomFx& c) {
   if (!sdOK) return false;
   char path[48];
   snprintf(path, sizeof(path), "%s/%s.fx", FX_DIR, c.name);
-  if (SD.exists(path)) SD.remove(path);
-  File f = SD.open(path, FILE_WRITE);
-  if (!f) return false;
+  char tmp[56], backup[56];
+  snprintf(tmp, sizeof(tmp), "%s.part", path);
+  snprintf(backup, sizeof(backup), "%s.bak", path);
+  if (SD.exists(tmp) || SD.exists(backup)) return false;
   char buf[200];
   int n = snprintf(buf, sizeof(buf),
                    "rate=%.2f\necho=%.2f\nrobot=%.2f\nwobble=%.2f\nradio=%.2f\ngrit=%.2f\nreverse=%d\n",
                    c.rate, c.echo, c.robot, c.wobble, c.radio, c.grit, c.reverse ? 1 : 0);
+  if (n <= 0 || (size_t)n >= sizeof(buf)) return false;
+  File f = SD.open(tmp, FILE_WRITE);
+  if (!f) return false;
   bool ok = f.write((const uint8_t*)buf, n) == (size_t)n;
   f.close();
-  return ok;
+  bool old = SD.exists(path);
+  if (!ok || !storedBytes(tmp, n) || (old && !SD.rename(path, backup))) {
+    SD.remove(tmp); return false;
+  }
+  if (!SD.rename(tmp, path)) {
+    if (old) SD.rename(backup, path);
+    SD.remove(tmp); return false;
+  }
+  if (old) SD.remove(backup);
+  return true;
 }
 
 // ----------------------------------------------------------------------------
@@ -1248,6 +1293,7 @@ static void drawFiles() {
 }
 
 static void filesInput(const Keys& k) {
+  if (k.n || k.enter || k.esc) delArmedAt = 0;
   for (int i = 0; i < k.n; i++) {
     char c = k.ch[i];
     if ((c == ';' || c == ':') && tapeSel > 0) tapeSel--;
@@ -1266,10 +1312,10 @@ static void filesInput(const Keys& k) {
       bubble("CAN'T LOAD", msg, C_RED, 2000);
     }
   }
-  if (k.del) {
+  if (k.del && !k.enter) {
     if (delArmedAt && millis() - delArmedAt < 2500) {
-      SD.remove(path);
       delArmedAt = 0;
+      if (!SD.remove(path)) { bubble("DELETE FAILED", "check SD card", C_RED); return; }
       scanTapes();
       bubble("DELETED", "", C_RED, 1000);
     } else {
@@ -1400,6 +1446,7 @@ static void saveEditorEffect() {
   customs[slot] = c;
   bool onCard = writeCustomEffect(c);
   closeEditor(FX_COUNT + slot);
+  if (sdOK && !onCard) { bubble("RAM ONLY", "SD save failed", C_RED, 2400); return; }
   char sub[40];
   snprintf(sub, sizeof(sub), onCard ? "C%d - press / to find it" : "kept until power off (no SD)", slot + 1);
   bubble(c.name, sub, rgb(20, 130, 50), 2400);
@@ -1409,7 +1456,10 @@ static void deleteEditorEffect() {
   if (edSlot < 0) return;
   char path[48];
   snprintf(path, sizeof(path), "%s/%s.fx", FX_DIR, customs[edSlot].name);
-  if (sdOK) SD.remove(path);
+  delArmedAt = 0;
+  if (sdOK && SD.exists(path) && !SD.remove(path)) {
+    bubble("DELETE FAILED", "check SD card", C_RED); return;
+  }
   for (int i = edSlot; i < nCustom - 1; i++) customs[i] = customs[i + 1];
   nCustom--;
   closeEditor(FX_NORMAL);
@@ -1417,6 +1467,7 @@ static void deleteEditorEffect() {
 }
 
 static void editorInput(const Keys& k) {
+  if (k.n || k.enter || k.esc || k.space) delArmedAt = 0;
   if (screen == SCR_NAME) {
     for (int i = 0; i < k.n; i++) {
       char c = k.ch[i];

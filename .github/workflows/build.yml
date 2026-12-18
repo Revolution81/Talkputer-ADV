@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Test audio and SD behavior on the host
+        run: python tests/run.py
       - name: Cache PlatformIO
         uses: actions/cache@v4
         with:
